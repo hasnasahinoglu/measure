@@ -1,0 +1,235 @@
+/**
+ * Kalibrasyon ekranı — docs/05-UI_SPEC.md §3
+ * Çap: +/- ; konum: ok tuşları / butonlar (frame içinde)
+ */
+
+let circleDiameterPx = 300;
+let circleStepPx = 2;
+let circleMoveStepPx = 5;
+/** Natural image coords; null → merkez */
+let circleCenterX = null;
+let circleCenterY = null;
+let rafId = null;
+let detachOverlayResize = null;
+
+function parseRealValue(raw, fallback) {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return fallback;
+  const normalized = trimmed.replace(",", ".").replace(/[^\d.]/g, "");
+  const value = Number.parseFloat(normalized);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function getCalibrationElements() {
+  return {
+    img: document.getElementById("calibration-stream"),
+    canvas: document.getElementById("calibration-canvas"),
+  };
+}
+
+function ensureCircleCenter(img) {
+  if (!img?.naturalWidth) return;
+  if (circleCenterX == null || circleCenterY == null) {
+    circleCenterX = img.naturalWidth / 2;
+    circleCenterY = img.naturalHeight / 2;
+  }
+}
+
+function clampCircleInFrame(img) {
+  if (!img?.naturalWidth) return;
+  const r = circleDiameterPx / 2;
+  const maxX = img.naturalWidth - r;
+  const maxY = img.naturalHeight - r;
+  circleCenterX = Math.min(Math.max(r, circleCenterX), Math.max(r, maxX));
+  circleCenterY = Math.min(Math.max(r, circleCenterY), Math.max(r, maxY));
+}
+
+function drawCalibrationCircle() {
+  const { img, canvas } = getCalibrationElements();
+  if (!img || !canvas) return;
+
+  const { width, height } = syncOverlayCanvas(img, canvas);
+  if (!width || !height) return;
+
+  ensureCircleCenter(img);
+  clampCircleInFrame(img);
+
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, width, height);
+
+  const sx = getOverlayScaleX(img, canvas);
+  const sy = getOverlayScaleY(img, canvas);
+  const radius = (circleDiameterPx / 2) * sx;
+  const cx = circleCenterX * sx;
+  const cy = circleCenterY * sy;
+
+  ctx.strokeStyle = "#0B4F9E";
+  ctx.lineWidth = Math.max(2, width / 640);
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = "#0B4F9E";
+  ctx.beginPath();
+  ctx.arc(cx, cy, Math.max(3, width / 320), 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function updateDiameterReadout() {
+  const el = document.getElementById("cal-diameter-value");
+  if (el) el.textContent = String(Math.round(circleDiameterPx));
+}
+
+function moveCircle(dx, dy) {
+  const { img } = getCalibrationElements();
+  ensureCircleCenter(img);
+  circleCenterX += dx;
+  circleCenterY += dy;
+  clampCircleInFrame(img);
+}
+
+function calibrationLoop() {
+  drawCalibrationCircle();
+  rafId = requestAnimationFrame(calibrationLoop);
+}
+
+function openCalibrationScreen() {
+  circleDiameterPx = state.uiCircleDiameterPx;
+  circleStepPx = state.uiCircleStepPx;
+  circleMoveStepPx = state.uiCircleMoveStepPx || 5;
+  circleCenterX = null;
+  circleCenterY = null;
+  updateDiameterReadout();
+
+  const input = document.getElementById("cal-real-value");
+  if (input) {
+    input.value = "";
+    input.classList.remove("input-error");
+  }
+  document.getElementById("cal-error")?.classList.add("hidden");
+  document.getElementById("cal-unit").value = "mm";
+
+  showScreen("calibration-screen");
+
+  const { img, canvas } = getCalibrationElements();
+  bindCameraStream(img);
+  detachOverlayResize?.();
+  detachOverlayResize = attachOverlayResize(img, canvas, () => {
+    drawCalibrationCircle();
+  });
+
+  if (rafId) cancelAnimationFrame(rafId);
+  rafId = requestAnimationFrame(calibrationLoop);
+}
+
+function closeCalibrationScreen() {
+  if (rafId) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+  detachOverlayResize?.();
+  detachOverlayResize = null;
+  showScreen("live-screen");
+}
+
+async function confirmCalibration() {
+  const errorEl = document.getElementById("cal-error");
+  const input = document.getElementById("cal-real-value");
+  const unit = document.getElementById("cal-unit")?.value || "mm";
+
+  const realValue = parseRealValue(input?.value, state.referenceRealDiameterMm);
+  if (realValue == null) {
+    input?.classList.add("input-error");
+    if (errorEl) {
+      errorEl.textContent = "Geçerli bir sayısal değer girin.";
+      errorEl.classList.remove("hidden");
+    }
+    return;
+  }
+
+  input?.classList.remove("input-error");
+  errorEl?.classList.add("hidden");
+
+  try {
+    const res = await fetch(`${API_BASE}/api/calibration/set`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pixel_diameter: circleDiameterPx,
+        real_value: realValue,
+        unit,
+      }),
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || "Kalibrasyon kaydedilemedi.");
+    }
+
+    await res.json();
+    state.isCalibrated = true;
+    showToast("Kalibrasyon kaydedildi.");
+    await refreshCalibrationStatus();
+    closeCalibrationScreen();
+  } catch (err) {
+    if (errorEl) {
+      errorEl.textContent = err.message || "Kalibrasyon başarısız.";
+      errorEl.classList.remove("hidden");
+    }
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  document.getElementById("cal-diameter-up")?.addEventListener("click", () => {
+    circleDiameterPx += circleStepPx;
+    updateDiameterReadout();
+  });
+  document.getElementById("cal-diameter-down")?.addEventListener("click", () => {
+    circleDiameterPx = Math.max(circleStepPx, circleDiameterPx - circleStepPx);
+    updateDiameterReadout();
+  });
+  document.getElementById("cal-move-up")?.addEventListener("click", () => {
+    moveCircle(0, -circleMoveStepPx);
+  });
+  document.getElementById("cal-move-down")?.addEventListener("click", () => {
+    moveCircle(0, circleMoveStepPx);
+  });
+  document.getElementById("cal-move-left")?.addEventListener("click", () => {
+    moveCircle(-circleMoveStepPx, 0);
+  });
+  document.getElementById("cal-move-right")?.addEventListener("click", () => {
+    moveCircle(circleMoveStepPx, 0);
+  });
+  document.getElementById("cal-confirm")?.addEventListener("click", confirmCalibration);
+  document.getElementById("cal-cancel")?.addEventListener("click", closeCalibrationScreen);
+
+  document.addEventListener("keydown", (e) => {
+    const screen = document.getElementById("calibration-screen");
+    if (!screen || screen.classList.contains("hidden")) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeCalibrationScreen();
+      return;
+    }
+    const step = circleMoveStepPx;
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      moveCircle(0, -step);
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      moveCircle(0, step);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      moveCircle(-step, 0);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      moveCircle(step, 0);
+    } else if (e.key === "+" || e.key === "=") {
+      circleDiameterPx += circleStepPx;
+      updateDiameterReadout();
+    } else if (e.key === "-" || e.key === "_") {
+      circleDiameterPx = Math.max(circleStepPx, circleDiameterPx - circleStepPx);
+      updateDiameterReadout();
+    }
+  });
+});

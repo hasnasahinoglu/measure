@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0B4F9E" />
+  <meta name="description" content="Kumpas — OpenCV tabanlı nesne ölçüm paneli" />
+  <title>Kumpas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230B4F9E'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='2' fill='%23fff'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <div id="app-banner" class="app-banner hidden" role="status" aria-live="polite"></div>
+
+  <header id="navbar" class="navbar">
+    <button id="settings-toggle" class="icon-button" aria-label="Ayarlar" title="Ayarlar">☰</button>
+    <h1 class="navbar-title">Kumpas</h1>
+    <div class="navbar-spacer" aria-hidden="true"></div>
+  </header>
+
+  <aside id="settings-panel" class="settings-panel hidden">
+    <div class="settings-panel-header">
+      <strong>Ayarlar</strong>
+      <button type="button" id="settings-panel-close" class="icon-button settings-close" aria-label="Kapat">×</button>
+    </div>
+    <button type="button" id="btn-reference-setup" class="settings-item">
+      Referans Ayarla
+    </button>
+
+    <form id="settings-form" class="settings-form">
+      <details class="settings-section" open>
+        <summary>Genel</summary>
+        <label class="settings-field"><span>Ölçü Birimi</span>
+          <select data-path="settings.unit">
+            <option value="mm">mm</option>
+            <option value="cm">cm</option>
+            <option value="inç">inç</option>
+          </select>
+        </label>
+        <fieldset class="settings-fieldset">
+          <legend>Gösterim Modu</legend>
+          <label><input type="radio" name="display_mode" data-path="settings.display_mode" value="live" /> Canlı</label>
+          <label><input type="radio" name="display_mode" data-path="settings.display_mode" value="photo" /> Foto</label>
+        </fieldset>
+        <div id="settings-photo-fields" class="settings-photo-fields">
+          <label class="settings-field"><span>Ortalama Frame Sayısı (UI)</span>
+            <input type="number" data-path="settings.photo_mode.average_frame_count" min="1" />
+          </label>
+          <fieldset class="settings-fieldset">
+            <legend>Sonuç Gösterim</legend>
+            <label><input type="radio" name="result_display" data-path="settings.photo_mode.result_display" value="duration" /> Süreli</label>
+            <label class="settings-field"><span>Süre (sn)</span>
+              <input type="number" data-path="settings.photo_mode.result_display_seconds" min="1" />
+            </label>
+            <label><input type="radio" name="result_display" data-path="settings.photo_mode.result_display" value="until_esc" /> ESC'e kadar</label>
+          </fieldset>
+        </div>
+      </details>
+
+      <details class="settings-section">
+        <summary>Kamera</summary>
+        <label class="settings-field"><span>Cihaz (index veya video yolu)</span>
+          <input type="text" data-path="camera.device_index" />
+        </label>
+        <label class="settings-field"><span>Capture Backend</span>
+          <select data-path="camera.capture_backend">
+            <option value="auto">auto</option>
+            <option value="dshow">dshow</option>
+            <option value="msmf">msmf</option>
+            <option value="v4l2">v4l2</option>
+          </select>
+        </label>
+        <label class="settings-field"><span>Genişlik</span><input type="number" data-path="camera.width" min="160" /></label>
+        <label class="settings-field"><span>Yükseklik</span><input type="number" data-path="camera.height" min="120" /></label>
+        <label class="settings-field"><span>İstenen FPS</span><input type="number" data-path="camera.requested_fps" min="1" step="0.1" /></label>
+        <label class="settings-field"><span>Stream FPS</span><input type="number" data-path="camera.stream_target_fps" min="1" step="0.1" /></label>
+        <label class="settings-field"><span>Stream JPEG kalitesi</span><input type="number" data-path="camera.stream_jpeg_quality" min="1" max="100" /></label>
+        <label class="settings-field"><span>Snapshot JPEG kalitesi</span><input type="number" data-path="camera.snapshot_jpeg_quality" min="1" max="100" /></label>
+        <p class="settings-note">Kamera alanları kaydedilince servis yeniden bağlanır.</p>
+      </details>
+
+      <details class="settings-section">
+        <summary>Kalibrasyon (UI)</summary>
+        <label class="settings-field"><span>Referans nesne</span><input type="text" data-path="calibration.reference_object" /></label>
+        <label class="settings-field"><span>Referans çap (mm)</span><input type="number" data-path="calibration.reference_real_diameter_mm" min="0.01" step="0.01" /></label>
+        <label class="settings-field"><span>Çember başlangıç çapı (px)</span><input type="number" data-path="calibration.ui_circle_diameter_px" min="1" /></label>
+        <label class="settings-field"><span>Çember adımı (px)</span><input type="number" data-path="calibration.ui_circle_step_px" min="0.1" step="0.1" /></label>
+        <label class="settings-field"><span>Çember hareket adımı (px)</span><input type="number" data-path="calibration.ui_circle_move_step_px" min="0.1" step="0.1" /></label>
+        <label class="settings-field"><span>pixels_per_mm (salt okunur)</span><input type="text" id="settings-ppm-ro" readonly /></label>
+        <label class="settings-field"><span>Son kalibrasyon (salt okunur)</span><input type="text" id="settings-cal-at-ro" readonly /></label>
+      </details>
+
+      <details class="settings-section">
+        <summary>Foto Modu (pipeline)</summary>
+        <label class="settings-field"><span>Varsayılan frame sayısı</span><input type="number" data-path="cv_pipeline.photo_mode_frame_count" min="1" /></label>
+        <label class="settings-field"><span>Yakalama aralığı (ms)</span><input type="number" data-path="cv_pipeline.photo_mode_capture_interval_ms" min="0" /></label>
+        <label class="settings-field"><span>Birleştirme</span>
+          <select data-path="cv_pipeline.photo_mode_aggregation">
+            <option value="median">median</option>
+            <option value="mean">mean</option>
+          </select>
+        </label>
+        <label class="settings-field"><span>Outlier oranı (0=kapalı)</span><input type="number" data-path="cv_pipeline.photo_mode_outlier_reject_ratio" min="0" max="1" step="0.01" /></label>
+        <label class="settings-field"><span>Min. geçerli frame</span><input type="number" data-path="cv_pipeline.photo_mode_min_valid_frames" min="1" /></label>
+      </details>
+
+      <details class="settings-section">
+        <summary>Manuel Ölçüm</summary>
+        <label class="settings-field"><span>Orijin snap (px)</span><input type="number" data-path="manual_measure.snap_origin_tolerance_px" min="0" /></label>
+        <label class="settings-field"><span>Eksen snap (°)</span><input type="number" data-path="manual_measure.snap_axis_tolerance_deg" min="0" step="0.1" /></label>
+        <label class="settings-field"><span>Silgi isabet (px)</span><input type="number" data-path="manual_measure.line_hit_tolerance_px" min="1" /></label>
+      </details>
+
+      <details class="settings-section">
+        <summary>Sunucu</summary>
+        <label class="settings-field"><span>Host</span><input type="text" data-path="server.host" /></label>
+        <label class="settings-field"><span>Port</span><input type="number" data-path="server.port" min="1" max="65535" /></label>
+        <label class="settings-field"><span>Allowed origins (virgülle)</span><input type="text" data-path="server.allowed_origins" data-type="csv" /></label>
+        <p class="settings-note">Sunucu değişiklikleri process yeniden başlatılınca uygulanır.</p>
+      </details>
+
+      <details class="settings-section settings-advanced">
+        <summary>Gelişmiş — CV Pipeline</summary>
+        <label class="settings-field"><span>circularity_threshold</span><input type="number" data-path="cv_pipeline.circularity_threshold" min="0" max="1" step="0.01" /></label>
+        <label class="settings-field"><span>approx_epsilon_ratio</span><input type="number" data-path="cv_pipeline.approx_epsilon_ratio" min="0.0001" max="0.5" step="0.001" /></label>
+        <label class="settings-field"><span>min_contour_area</span><input type="number" data-path="cv_pipeline.min_contour_area" min="0" /></label>
+        <label class="settings-field"><span>max_contour_area (0=kapalı)</span><input type="number" data-path="cv_pipeline.max_contour_area" min="0" /></label>
+        <label class="settings-field"><span>min_edge_length_px</span><input type="number" data-path="cv_pipeline.min_edge_length_px" min="0" /></label>
+        <label class="settings-field"><span>gaussian_blur_ksize</span><input type="number" data-path="cv_pipeline.gaussian_blur_ksize" min="1" /></label>
+        <label class="settings-field"><span>morph_kernel_size</span><input type="number" data-path="cv_pipeline.morph_kernel_size" min="1" /></label>
+        <label class="settings-field"><span>morph_close_iterations</span><input type="number" data-path="cv_pipeline.morph_close_iterations" min="1" /></label>
+        <label class="settings-field"><span>threshold_method</span>
+          <select data-path="cv_pipeline.threshold_method">
+            <option value="otsu">otsu</option>
+            <option value="adaptive">adaptive</option>
+          </select>
+        </label>
+        <label class="settings-field"><span>adaptive_block_size</span><input type="number" data-path="cv_pipeline.adaptive_block_size" min="3" /></label>
+        <label class="settings-field"><span>adaptive_c</span><input type="number" data-path="cv_pipeline.adaptive_c" step="0.1" /></label>
+        <label class="settings-check"><input type="checkbox" data-path="cv_pipeline.use_canny" /> use_canny</label>
+        <label class="settings-field"><span>canny_low</span><input type="number" data-path="cv_pipeline.canny_low" min="0" /></label>
+        <label class="settings-field"><span>canny_high</span><input type="number" data-path="cv_pipeline.canny_high" min="0" /></label>
+        <label class="settings-check"><input type="checkbox" data-path="cv_pipeline.invert_binary" /> invert_binary</label>
+        <label class="settings-check"><input type="checkbox" data-path="cv_pipeline.use_clahe" /> use_clahe</label>
+        <label class="settings-field"><span>clahe_clip_limit</span><input type="number" data-path="cv_pipeline.clahe_clip_limit" min="0.1" step="0.1" /></label>
+        <label class="settings-field"><span>clahe_tile_grid</span><input type="number" data-path="cv_pipeline.clahe_tile_grid" min="2" /></label>
+        <label class="settings-check"><input type="checkbox" data-path="cv_pipeline.exclude_border_contours" /> exclude_border_contours</label>
+        <label class="settings-field"><span>border_margin_px</span><input type="number" data-path="cv_pipeline.border_margin_px" min="0" /></label>
+        <label class="settings-field"><span>object_selection</span>
+          <select data-path="cv_pipeline.object_selection">
+            <option value="largest">largest</option>
+            <option value="all">all</option>
+          </select>
+        </label>
+        <label class="settings-field"><span>pipeline_hz</span><input type="number" data-path="cv_pipeline.pipeline_hz" min="0.1" step="0.1" /></label>
+        <label class="settings-field"><span>overlay_smoothing_window</span><input type="number" data-path="cv_pipeline.overlay_smoothing_window" min="1" /></label>
+      </details>
+
+      <div class="settings-actions">
+        <button type="submit" class="primary-button" id="settings-save">Kaydet</button>
+        <button type="button" class="secondary-button" id="settings-reset">Varsayılanlara Sıfırla</button>
+      </div>
+      <p id="settings-form-status" class="settings-form-status" role="status"></p>
+    </form>
+  </aside>
+
+  <section id="calibration-screen" class="screen calibration-screen hidden">
+    <div class="calibration-layout">
+      <div class="video-wrapper">
+        <img id="calibration-stream" alt="Kalibrasyon kamera görüntüsü" />
+        <canvas id="calibration-canvas"></canvas>
+      </div>
+      <aside class="calibration-sidebar">
+        <div class="diameter-controls">
+          <span class="controls-label">Çap</span>
+          <button type="button" id="cal-diameter-up" class="diameter-btn" aria-label="Çapı büyüt">+</button>
+          <button type="button" id="cal-diameter-down" class="diameter-btn" aria-label="Çapı küçült">−</button>
+          <p class="diameter-readout">Çap: <span id="cal-diameter-value">300</span> px</p>
+        </div>
+        <div class="position-controls" role="group" aria-label="Çember konumu">
+          <span class="controls-label">Konum</span>
+          <div class="position-pad">
+            <button type="button" id="cal-move-up" class="diameter-btn" aria-label="Yukarı">▲</button>
+            <div class="position-mid-row">
+              <button type="button" id="cal-move-left" class="diameter-btn" aria-label="Sola">◀</button>
+              <button type="button" id="cal-move-right" class="diameter-btn" aria-label="Sağa">▶</button>
+            </div>
+            <button type="button" id="cal-move-down" class="diameter-btn" aria-label="Aşağı">▼</button>
+          </div>
+        </div>
+        <div class="real-size-row">
+          <input
+            type="text"
+            id="cal-real-value"
+            class="cal-real-input"
+            placeholder="26,15 mm"
+            inputmode="decimal"
+          />
+          <select id="cal-unit" class="cal-unit-select" aria-label="Birim">
+            <option value="mm" selected>mm</option>
+            <option value="cm">cm</option>
+            <option value="inç">inç</option>
+          </select>
+        </div>
+        <p id="cal-error" class="field-error hidden"></p>
+        <button type="button" id="cal-confirm" class="primary-button">Kalibrasyonu Onayla</button>
+        <button type="button" id="cal-cancel" class="secondary-button">İptal</button>
+      </aside>
+    </div>
+  </section>
+
+  <main id="live-screen" class="screen">
+    <div class="video-wrapper">
+      <img id="camera-stream" src="" alt="Kamera görüntüsü" />
+      <canvas id="overlay-canvas"></canvas>
+      <p id="live-status-hint" class="status-chip hidden" role="status"></p>
+      <div id="live-loading" class="loading-overlay hidden" aria-hidden="true">
+        <div class="spinner" aria-hidden="true"></div>
+        <span>Yükleniyor…</span>
+      </div>
+    </div>
+    <button id="photo-capture-btn" class="fab-button fab-button-secondary hidden" type="button">
+      Foto Ölç
+    </button>
+    <button id="manual-measure-btn" class="fab-button" type="button">Ölçüm Yap</button>
+  </main>
+
+  <section id="manual-screen" class="screen manual-screen hidden">
+    <div class="manual-layout">
+      <div class="video-wrapper manual-video">
+        <img id="manual-snapshot" alt="Manuel ölçüm fotoğrafı" />
+        <canvas id="manual-canvas"></canvas>
+      </div>
+      <aside class="manual-sidebar">
+        <p id="manual-cal-warning" class="field-error hidden">
+          Kalibrasyon yapılmamış. Önce Ayarlar → Referans Ayarla.
+        </p>
+        <p class="manual-hint">İki noktaya tıklayarak çizgi ekleyin.</p>
+        <p class="manual-unit-readout">Birim: <strong id="manual-unit-label">mm</strong></p>
+        <button type="button" id="manual-undo" class="secondary-button">Geri Al</button>
+        <button type="button" id="manual-eraser" class="secondary-button" aria-pressed="false">
+          Silgi
+        </button>
+        <button type="button" id="manual-clear" class="secondary-button">Temizle</button>
+        <button type="button" id="manual-close" class="primary-button">Kapat (ESC)</button>
+      </aside>
+    </div>
+  </section>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="js/main.js"></script>
+  <script src="js/video_overlay.js"></script>
+  <script src="js/calibration.js"></script>
+  <script src="js/live.js"></script>
+  <script src="js/manual.js"></script>
+  <script src="js/settings.js"></script>
+</body>
+</html>

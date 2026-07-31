@@ -1,0 +1,580 @@
+/*
+  Kumpas — Stil dosyası
+  Renk paleti ve tipografi: docs/05-UI_SPEC.md §0
+*/
+
+:root {
+  --color-primary: #0B4F9E;
+  --color-primary-hover: #1565C0;
+  --color-white: #FFFFFF;
+  --color-gray-placeholder: #9AA5B1;
+  --color-border: #D7DEE7;
+  --color-danger: #C0392B;
+  --color-text: #1a1a1a;
+  --color-warn-bg: #FFF8E6;
+  --color-warn-border: #E0B84A;
+  --color-danger-bg: #FDECEA;
+  --color-info-bg: #E8F1FB;
+  --font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+  --navbar-height: 64px;
+  --focus-ring: 0 0 0 3px rgba(11, 79, 158, 0.35);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-family);
+  font-weight: 400;
+  background: var(--color-white);
+  color: var(--color-text);
+  line-height: 1.45;
+}
+
+h1, h2, h3, strong {
+  font-weight: 600;
+}
+
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* --- Sistem banner (restart / kamera) --- */
+.app-banner {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  padding: 10px 16px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 500;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.app-banner.tone-info {
+  background: var(--color-info-bg);
+  color: var(--color-primary);
+}
+
+.app-banner.tone-warn {
+  background: var(--color-warn-bg);
+  color: #7A5B00;
+  border-bottom-color: var(--color-warn-border);
+}
+
+.app-banner.tone-danger {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+/* Navbar — docs/05-UI_SPEC.md §1 */
+.navbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--navbar-height);
+  background: var(--color-primary);
+  padding: 0 16px;
+}
+
+.navbar-title {
+  color: var(--color-white);
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0;
+  flex: 1;
+  text-align: center;
+}
+
+.icon-button {
+  background: none;
+  border: none;
+  color: var(--color-white);
+  font-size: 20px;
+  cursor: pointer;
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 4px;
+}
+
+.icon-button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.icon-button:focus-visible {
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.55);
+}
+
+.navbar-spacer {
+  width: 40px;
+}
+
+/* Ayarlar paneli — docs/05-UI_SPEC.md §2 */
+.settings-panel {
+  position: absolute;
+  top: var(--navbar-height);
+  left: 12px;
+  z-index: 20;
+  width: min(420px, calc(100vw - 24px));
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  background: var(--color-white);
+  border: 1px solid var(--color-border);
+  box-shadow: 0 8px 24px rgba(11, 79, 158, 0.12);
+  padding: 0 0 12px;
+}
+
+.settings-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-primary);
+}
+
+.settings-close {
+  font-size: 22px;
+  line-height: 1;
+  color: var(--color-primary);
+}
+
+.settings-form {
+  padding: 0 8px 8px;
+}
+
+.settings-section {
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  margin: 8px;
+  padding: 0 0 8px;
+}
+
+.settings-section > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 10px 12px;
+  color: var(--color-primary);
+}
+
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 16px 0;
+}
+
+.settings-note {
+  margin: 4px 16px 8px;
+  font-size: 12px;
+  color: var(--color-gray-placeholder);
+}
+
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  font-size: 14px;
+}
+
+.settings-form-status {
+  margin: 8px 16px 0;
+  font-size: 13px;
+  color: var(--color-primary);
+}
+
+.settings-form-status.is-error {
+  color: var(--color-danger);
+}
+
+.settings-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 12px 16px;
+  font: inherit;
+  cursor: pointer;
+  color: var(--color-text);
+}
+
+.settings-item:hover {
+  background: rgba(11, 79, 158, 0.08);
+  color: var(--color-primary);
+}
+
+.settings-field,
+.settings-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 16px;
+  border: none;
+  margin: 0;
+  font-size: 14px;
+}
+
+.settings-fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0;
+}
+
+.settings-field select,
+.settings-field input[type="number"],
+.settings-field input[type="text"],
+.inline-number {
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font: inherit;
+  background: var(--color-white);
+  color: var(--color-text);
+}
+
+.settings-field input[readonly] {
+  background: #F5F7FA;
+  color: #5A6570;
+}
+
+.inline-number {
+  width: 64px;
+}
+
+.settings-photo-fields {
+  border-top: 1px solid var(--color-border);
+  padding-top: 4px;
+}
+
+.fab-button-secondary {
+  right: 160px;
+}
+
+/* Ekranlar */
+.screen {
+  min-height: calc(100vh - var(--navbar-height));
+}
+
+.calibration-layout,
+.manual-layout {
+  display: flex;
+  gap: 24px;
+  padding: 24px;
+  align-items: flex-start;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.calibration-layout .video-wrapper,
+.manual-layout .video-wrapper {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+}
+
+.calibration-sidebar,
+.manual-sidebar {
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 8px;
+}
+
+.manual-sidebar {
+  width: 220px;
+  gap: 10px;
+}
+
+.controls-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+.diameter-controls,
+.position-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.position-pad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.position-mid-row {
+  display: flex;
+  gap: 40px;
+}
+
+.diameter-btn {
+  width: 48px;
+  height: 40px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-white);
+  color: var(--color-primary);
+  font-size: 18px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.diameter-btn:hover {
+  background: var(--color-primary);
+  color: var(--color-white);
+}
+
+.diameter-readout {
+  margin: 0;
+  font-size: 14px;
+  color: var(--color-text);
+}
+
+.real-size-row {
+  display: flex;
+  gap: 8px;
+}
+
+.cal-real-input {
+  flex: 1;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font: inherit;
+  color: var(--color-text);
+}
+
+.cal-real-input::placeholder {
+  color: var(--color-gray-placeholder);
+}
+
+.cal-real-input.input-error {
+  border-color: var(--color-danger);
+}
+
+.cal-unit-select {
+  padding: 10px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font: inherit;
+  background: var(--color-white);
+}
+
+.primary-button {
+  padding: 12px 16px;
+  border: none;
+  border-radius: 4px;
+  background: var(--color-primary);
+  color: var(--color-white);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary-button:hover {
+  background: var(--color-primary-hover);
+}
+
+.secondary-button {
+  padding: 10px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-white);
+  color: var(--color-text);
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.secondary-button:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background: rgba(11, 79, 158, 0.06);
+}
+
+.field-error {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.toast {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--color-primary);
+  color: var(--color-white);
+  padding: 12px 20px;
+  border-radius: 6px;
+  z-index: 50;
+  font-weight: 500;
+  max-width: min(90vw, 420px);
+  text-align: center;
+}
+
+/* Video + overlay */
+.video-wrapper {
+  position: relative;
+  width: 100%;
+  max-width: 960px;
+  margin: 24px auto;
+  background: #0a1628;
+}
+
+.video-wrapper > img {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  display: block;
+  min-height: 120px;
+}
+
+.video-wrapper > canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Durum chip — boş/hata/WS (UI_SPEC §6) */
+.status-chip,
+.live-status-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 8px 14px;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--color-primary);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  pointer-events: none;
+  z-index: 2;
+  max-width: 90%;
+  text-align: center;
+}
+
+/* Yükleniyor overlay */
+.loading-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(11, 79, 158, 0.35);
+  color: var(--color-white);
+  font-weight: 500;
+  z-index: 3;
+}
+
+.spinner {
+  width: 36px;
+  height: 36px;
+  border: 3px solid rgba(255, 255, 255, 0.35);
+  border-top-color: var(--color-white);
+  border-radius: 50%;
+  animation: kumpas-spin 0.75s linear infinite;
+}
+
+@keyframes kumpas-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* "Ölçüm Yap" — docs/05-UI_SPEC.md §4 */
+.fab-button {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  padding: 14px 22px;
+  border-radius: 999px;
+  border: 2px solid var(--color-primary);
+  background: var(--color-white);
+  color: var(--color-primary);
+  font-weight: 600;
+  font-size: 15px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+  z-index: 10;
+}
+
+.fab-button:hover {
+  background: var(--color-primary);
+  color: var(--color-white);
+}
+
+.fab-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.fab-button:disabled:hover {
+  background: var(--color-white);
+  color: var(--color-primary);
+}
+
+.manual-layout .video-wrapper > canvas {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.manual-hint,
+.manual-unit-readout {
+  margin: 0;
+  font-size: 14px;
+  color: var(--color-text);
+}
+
+#manual-eraser.is-active {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+  color: var(--color-white);
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Responsive */
+@media (max-width: 800px) {
+  .calibration-layout,
+  .manual-layout {
+    flex-direction: column;
+    padding: 16px;
+  }
+
+  .calibration-sidebar,
+  .manual-sidebar {
+    width: 100%;
+  }
+
+  .fab-button-secondary {
+    right: 24px;
+    bottom: 84px;
+  }
+}
