@@ -251,15 +251,6 @@ h1, h2, h3, strong {
   width: 64px;
 }
 
-.settings-photo-fields {
-  border-top: 1px solid var(--color-border);
-  padding-top: 4px;
-}
-
-.fab-button-secondary {
-  right: 160px;
-}
-
 /* Ekranlar */
 .screen {
   min-height: calc(100vh - var(--navbar-height));
@@ -538,6 +529,109 @@ h1, h2, h3, strong {
   color: var(--color-primary);
 }
 
+/* "Ölç" — burst ölçümü tetikleyen ana eylem (docs/02-ARCHITECTURE.md) */
+.fab-button-measure {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  padding: 16px 40px;
+  border-radius: 999px;
+  border: none;
+  background: var(--color-primary);
+  color: var(--color-white);
+  font-weight: 600;
+  font-size: 17px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(11, 79, 158, 0.35);
+  transition: background 0.15s ease, transform 0.1s ease;
+  z-index: 10;
+}
+
+.fab-button-measure:hover {
+  background: var(--color-primary-hover);
+}
+
+.fab-button-measure:active {
+  transform: translateX(-50%) scale(0.97);
+}
+
+.fab-button-measure:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Ölçüm Sonucu paneli — vizörün üzerinde, kullanıcı Kapat diyene kadar kalır */
+.measure-result {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 22, 40, 0.92);
+  padding: 16px;
+}
+
+.measure-result-inner {
+  display: flex;
+  gap: 16px;
+  max-width: 100%;
+  max-height: 100%;
+  align-items: stretch;
+}
+
+.measure-result-inner img {
+  max-width: min(70vw, 720px);
+  max-height: 80vh;
+  object-fit: contain;
+  border-radius: 4px;
+  background: #000;
+}
+
+.measure-result-panel {
+  width: 220px;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--color-white);
+  border-radius: 6px;
+  padding: 16px;
+}
+
+.measure-result-panel h2 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--color-primary);
+}
+
+.measure-result-values {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+
+.measure-result-values li {
+  padding: 8px 10px;
+  background: rgba(11, 79, 158, 0.06);
+  border-radius: 4px;
+  font-weight: 500;
+  font-size: 14px;
+}
+
+.measure-result-quality {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-gray-placeholder);
+}
+
 .manual-layout .video-wrapper > canvas {
   pointer-events: auto;
   cursor: crosshair;
@@ -573,8 +667,22 @@ h1, h2, h3, strong {
     width: 100%;
   }
 
-  .fab-button-secondary {
-    right: 24px;
-    bottom: 84px;
+  .fab-button-measure {
+    padding: 14px 28px;
+    font-size: 15px;
+  }
+
+  .measure-result-inner {
+    flex-direction: column;
+    overflow-y: auto;
+    width: 100%;
+  }
+
+  .measure-result-inner img {
+    max-width: 100%;
+  }
+
+  .measure-result-panel {
+    width: 100%;
   }
 }

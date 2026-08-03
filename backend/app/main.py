@@ -14,7 +14,6 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config_loader import load_config
 from app.routers import calibration, camera, diagnostics, measurement, settings
-from app.routers.measurement import ws_router as measurements_ws_router
 from app.services.camera_service import camera_service
 
 # M9: ölçüm/pipeline INFO logları terminalde görünsün
@@ -73,11 +72,6 @@ app.include_router(
 app.include_router(
     measurement.router,
     prefix="/api",
-    tags=["measurement"],
-    dependencies=[Depends(verify_api_key)],
-)
-app.include_router(
-    measurements_ws_router,
     tags=["measurement"],
     dependencies=[Depends(verify_api_key)],
 )

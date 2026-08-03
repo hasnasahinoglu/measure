@@ -263,8 +263,8 @@ async function openManualScreen() {
     return;
   }
 
-  manualRefMeasurements = typeof lastLiveMeasurements !== "undefined"
-    ? [...lastLiveMeasurements]
+  manualRefMeasurements = state.lastMeasurement?.measurements
+    ? [...state.lastMeasurement.measurements]
     : [];
 
   showScreen("manual-screen");

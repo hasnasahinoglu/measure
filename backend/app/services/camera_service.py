@@ -1,5 +1,12 @@
 """
-CameraService — docs/02-ARCHITECTURE.md §3, docs/03-API_SPEC.md §1
+CameraService — docs/02-ARCHITECTURE.md §1/§3, docs/03-API_SPEC.md §1
+
+Mimari: "Vizör + Burst Ölçüm". Kamera sürekli olarak ham/tam çözünürlükte
+(`capture_width/height`, ör. 4K) okunur ve thread-safe bir buffer'da tutulur:
+- Vizör (MJPEG stream) bu ham frame'i `viewfinder_width/height`'a **resize
+  ederek** düşük çözünürlükte akıtır — üzerinde HİÇBİR CV işlemi yapılmaz.
+- Burst ölçüm / kalibrasyon / manuel snapshot ham (tam çözünürlük) frame'i
+  doğrudan kullanır (`get_latest_frame`).
 
 Kamera parametreleri config.json → camera bölümünden okunur (hardcode yok).
 device_index: tamsayı kamera index'i veya video dosya yolu (string).
@@ -61,16 +68,23 @@ class CameraService:
         self._cam_cfg = load_config()["camera"]
 
     @property
-    def stream_jpeg_quality(self) -> int:
-        return int(self._cam_cfg["stream_jpeg_quality"])
+    def viewfinder_jpeg_quality(self) -> int:
+        return int(self._cam_cfg["viewfinder_jpeg_quality"])
 
     @property
-    def snapshot_jpeg_quality(self) -> int:
-        return int(self._cam_cfg["snapshot_jpeg_quality"])
+    def capture_jpeg_quality(self) -> int:
+        return int(self._cam_cfg["capture_jpeg_quality"])
 
     @property
-    def stream_target_fps(self) -> float:
-        return float(self._cam_cfg["stream_target_fps"])
+    def viewfinder_target_fps(self) -> float:
+        return float(self._cam_cfg["viewfinder_target_fps"])
+
+    @property
+    def viewfinder_size(self) -> tuple[int, int]:
+        return (
+            int(self._cam_cfg.get("viewfinder_width", 1920)),
+            int(self._cam_cfg.get("viewfinder_height", 1080)),
+        )
 
     def is_available(self) -> bool:
         return self._available
@@ -83,28 +97,30 @@ class CameraService:
         if not self._cam_cfg:
             self._apply_config()
         cfg = self._cam_cfg
-        width = int(cfg.get("width", 0))
-        height = int(cfg.get("height", 0))
+        cap_width = int(cfg.get("capture_width", 0))
+        cap_height = int(cfg.get("capture_height", 0))
         fps: float | None = float(cfg.get("requested_fps", 0)) or None
         if self._cap is not None:
             aw = self._cap.get(cv2.CAP_PROP_FRAME_WIDTH)
             ah = self._cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
             af = self._cap.get(cv2.CAP_PROP_FPS)
             if aw and aw > 0:
-                width = int(round(aw))
+                cap_width = int(round(aw))
             if ah and ah > 0:
-                height = int(round(ah))
+                cap_height = int(round(ah))
             if af and af > 0:
                 fps = float(af)
+        vf_w, vf_h = self.viewfinder_size
         return {
             "is_available": self._available,
             "is_restarting": self._restarting,
             "device_index": cfg.get("device_index"),
             "capture_backend": str(cfg.get("capture_backend", "auto")),
-            "resolution": {"width": width, "height": height},
+            "capture_resolution": {"width": cap_width, "height": cap_height},
+            "viewfinder_resolution": {"width": vf_w, "height": vf_h},
             "fps": fps,
             "requested_fps": float(cfg.get("requested_fps", 0)),
-            "stream_target_fps": float(cfg.get("stream_target_fps", 0)),
+            "viewfinder_target_fps": float(cfg.get("viewfinder_target_fps", 0)),
         }
 
     def start(self) -> None:
@@ -132,8 +148,10 @@ class CameraService:
             return
 
         if not self._is_file_source:
-            self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, float(cfg["width"]))
-            self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, float(cfg["height"]))
+            # Kamera her zaman tam/ham çözünürlükte okunur (burst ölçüm + kalibrasyon
+            # bu çözünürlüğe göre pixels_per_mm hesaplar). Vizör bunu düşürerek gösterir.
+            self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, float(cfg["capture_width"]))
+            self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, float(cfg["capture_height"]))
             self._cap.set(cv2.CAP_PROP_FPS, float(cfg["requested_fps"]))
 
         self._available = True
@@ -191,10 +209,37 @@ class CameraService:
                 self._frame = frame
 
     def get_latest_frame(self) -> Optional[np.ndarray]:
+        """Ham (tam çözünürlük) son frame — burst ölçüm/kalibrasyon/manuel snapshot içindir."""
         with self._lock:
             if self._frame is None:
                 return None
             return self._frame.copy()
+
+    def get_viewfinder_frame(self) -> Optional[np.ndarray]:
+        """Ham frame'i vizör çözünürlüğüne indirger — CV işlemi YOK, sadece resize."""
+        frame = self.get_latest_frame()
+        if frame is None:
+            return None
+        vf_w, vf_h = self.viewfinder_size
+        h, w = frame.shape[:2]
+        if w == vf_w and h == vf_h:
+            return frame
+        return cv2.resize(frame, (vf_w, vf_h), interpolation=cv2.INTER_AREA)
+
+    def capture_burst(self, count: int, interval_ms: int) -> list[np.ndarray]:
+        """Arka arkaya `count` adet ham (tam çözünürlük) frame yakalar.
+
+        Frame'ler arasında küçük bir bekleme, sensörden taze kare gelmesini
+        sağlamak içindir (aksi halde aynı buffer'daki kare tekrar okunabilir).
+        """
+        frames: list[np.ndarray] = []
+        for i in range(max(1, count)):
+            frame = self.get_latest_frame()
+            if frame is not None:
+                frames.append(frame)
+            if i < count - 1 and interval_ms > 0:
+                time.sleep(interval_ms / 1000.0)
+        return frames
 
     def encode_jpeg(self, frame: np.ndarray, quality: int) -> Optional[bytes]:
         ok, buf = cv2.imencode(

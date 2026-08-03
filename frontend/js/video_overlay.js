@@ -7,11 +7,6 @@ function getCameraStreamUrl() {
   return `${API_BASE}/api/camera/stream`;
 }
 
-function getMeasurementsWsUrl() {
-  const base = API_BASE.replace(/^http/i, (m) => (m.toLowerCase() === "https" ? "wss" : "ws"));
-  return `${base}/ws/measurements`;
-}
-
 function bindCameraStream(img) {
   if (!img) return;
   const url = getCameraStreamUrl();
@@ -103,55 +98,6 @@ function _drawLabel(ctx, text, x, y) {
   ctx.stroke();
   ctx.fillStyle = "#0B4F9E";
   ctx.fillText(text, x - tw / 2, y - padY);
-}
-
-/**
- * Kamera piksel koordinatlı ölçümleri overlay canvas'a çizer.
- */
-function drawMeasurementsOverlay(img, canvas, measurements, unit) {
-  if (!img || !canvas) return;
-  const { width, height } = syncOverlayCanvas(img, canvas);
-  const ctx = canvas.getContext("2d");
-  ctx.clearRect(0, 0, width, height);
-  if (!measurements || !measurements.length) return;
-
-  const sx = getOverlayScaleX(img, canvas);
-  const sy = getOverlayScaleY(img, canvas);
-  const u = unit || "mm";
-
-  ctx.strokeStyle = "#0B4F9E";
-  ctx.fillStyle = "#0B4F9E";
-  ctx.lineWidth = Math.max(2, width / 480);
-
-  for (const m of measurements) {
-    if (m.contour_type === "circle") {
-      const cx = m.center_px[0] * sx;
-      const cy = m.center_px[1] * sy;
-      const r = (m.diameter_px / 2) * sx;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(2, width / 320), 0, Math.PI * 2);
-      ctx.fill();
-      _drawLabel(ctx, `Ø ${m.diameter_value} ${u}`, cx, cy - r - 8);
-    } else if (m.contour_type === "line") {
-      const x1 = m.from_px[0] * sx;
-      const y1 = m.from_px[1] * sy;
-      const x2 = m.to_px[0] * sx;
-      const y2 = m.to_px[1] * sy;
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
-      _drawLabel(
-        ctx,
-        `${m.length_value} ${u}`,
-        (x1 + x2) / 2,
-        (y1 + y2) / 2 - 8
-      );
-    }
-  }
 }
 
 function clearOverlay(canvas) {

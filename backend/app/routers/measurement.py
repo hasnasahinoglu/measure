@@ -1,10 +1,12 @@
 """
 Ölçüm router — docs/03-API_SPEC.md §4
 
-- POST /measurement/photo
+- POST /measure           — Burst ölçüm (3x4K, medyan) — "Ölç" butonu
 - POST /measurement/manual
 - POST /measurement/debug
-- WS /ws/measurements (ws_router, prefix'siz mount)
+
+Not: Sürekli/canlı ölçüm döngüsü (WS) yoktur — mimari "Vizör + Burst Ölçüm"
+(docs/02-ARCHITECTURE.md). Vizör akışı sadece görüntüdür, CV içermez.
 """
 
 from __future__ import annotations
@@ -12,48 +14,31 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
-import statistics
-from collections import deque
-from datetime import datetime, timezone
 from typing import Any, Optional
 
 import cv2
 import numpy as np
-from fastapi import APIRouter, File, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, File, UploadFile
 from fastapi.responses import JSONResponse
 
 from app import error_messages as errmsg
 from app.config_loader import load_config
-from app.models.schemas import (
-    ManualMeasurementRequest,
-    ManualMeasurementResponse,
-    PhotoMeasurementResponse,
-)
+from app.models.schemas import ManualMeasurementRequest, ManualMeasurementResponse
+from app.services.burst_measure import InsufficientValidFramesError, combine_burst_samples
 from app.services.calibration_service import MM_PER_UNIT, calibration_service
 from app.services.camera_service import camera_service
 from app.services.cv_pipeline import (
     CalibrationNotSetError,
     NoObjectDetectedError,
+    annotate_measurements,
     process_frame,
     process_frame_debug,
     px_to_unit,
-)
-from app.services.photo_mode import (
-    InsufficientValidFramesError,
-    combine_photo_samples,
 )
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-ws_router = APIRouter()
-
-_ws_active_connections = 0
-
-
-def get_measurements_ws_count() -> int:
-    """Aktif /ws/measurements istemci sayısı (diagnostics)."""
-    return _ws_active_connections
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
@@ -71,13 +56,8 @@ def _pipeline_cfg() -> dict[str, Any]:
     return load_config()["cv_pipeline"]
 
 
-def _now_iso() -> str:
-    return (
-        datetime.now(timezone.utc)
-        .replace(microsecond=0)
-        .isoformat()
-        .replace("+00:00", "Z")
-    )
+def _measurement_cfg() -> dict[str, Any]:
+    return load_config()["measurement"]
 
 
 def _encode_png_b64(image) -> str:
@@ -101,62 +81,12 @@ def _log_measurement_config(context: str, pipe: dict[str, Any], **extra: Any) ->
     )
 
 
-class MeasurementSmoother:
-    """Son N ölçüm sonucunun id bazlı hareketli ortalaması."""
+@router.post("/measure")
+async def measure():
+    """Burst ölçüm: 3x4K kare bağımsız işlenir, medyan alınır, tek annotated foto döner.
 
-    def __init__(self, window: int) -> None:
-        self.window = max(1, int(window))
-        self._history: deque[list[dict[str, Any]]] = deque(maxlen=self.window)
-
-    def reset(self) -> None:
-        self._history.clear()
-
-    def push(self, measurements: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        self._history.append(measurements)
-        if self.window <= 1 or len(self._history) == 1:
-            return measurements
-
-        by_id: dict[str, list[dict[str, Any]]] = {}
-        for sample in self._history:
-            for m in sample:
-                mid = m.get("id")
-                if mid is None:
-                    continue
-                by_id.setdefault(str(mid), []).append(m)
-
-        smoothed: list[dict[str, Any]] = []
-        for mid, items in by_id.items():
-            base = dict(items[-1])
-            ctype = base.get("contour_type")
-            if ctype == "circle":
-                base["center_px"] = [
-                    statistics.fmean(i["center_px"][0] for i in items),
-                    statistics.fmean(i["center_px"][1] for i in items),
-                ]
-                base["diameter_px"] = statistics.fmean(i["diameter_px"] for i in items)
-                base["diameter_value"] = round(
-                    statistics.fmean(i["diameter_value"] for i in items), 3
-                )
-            elif ctype == "line":
-                base["from_px"] = [
-                    statistics.fmean(i["from_px"][0] for i in items),
-                    statistics.fmean(i["from_px"][1] for i in items),
-                ]
-                base["to_px"] = [
-                    statistics.fmean(i["to_px"][0] for i in items),
-                    statistics.fmean(i["to_px"][1] for i in items),
-                ]
-                base["length_px"] = statistics.fmean(i["length_px"] for i in items)
-                base["length_value"] = round(
-                    statistics.fmean(i["length_value"] for i in items), 3
-                )
-            smoothed.append(base)
-        return smoothed
-
-
-@router.post("/measurement/photo", response_model=PhotoMeasurementResponse)
-async def measurement_photo():
-    """N-frame foto ölçümü — cv_pipeline.photo_mode_* + settings.photo_mode."""
+    docs/04-CV_PIPELINE.md §6, docs/02-ARCHITECTURE.md.
+    """
     pixels_per_mm = calibration_service.get_pixels_per_mm()
     if pixels_per_mm is None:
         return _error(400, "CALIBRATION_NOT_SET", errmsg.CALIBRATION_NOT_SET)
@@ -170,55 +100,37 @@ async def measurement_photo():
         return _error(400, "INVALID_UNIT", errmsg.INVALID_UNIT)
 
     pipe = _pipeline_cfg()
-    ui_photo = settings.get("photo_mode", {})
-    n = max(
-        1,
-        int(
-            ui_photo.get("average_frame_count")
-            or pipe.get("photo_mode_frame_count", 10)
-        ),
-    )
-    interval_ms = max(0, int(pipe.get("photo_mode_capture_interval_ms", 50)))
-    aggregation = str(pipe.get("photo_mode_aggregation", "median")).lower()
-    if aggregation not in ("mean", "median"):
-        aggregation = "median"
-    outlier_ratio = float(pipe.get("photo_mode_outlier_reject_ratio", 0))
-    min_valid = int(pipe.get("photo_mode_min_valid_frames", max(1, n // 2)))
-    min_valid = max(1, min(min_valid, n))
-
-    display_mode = ui_photo.get("result_display", "duration")
-    display_seconds = int(ui_photo.get("result_display_seconds", 5))
+    mcfg = _measurement_cfg()
+    frame_count = max(1, int(mcfg.get("burst_frame_count", 3)))
+    interval_ms = max(0, int(mcfg.get("burst_capture_interval_ms", 80)))
+    min_valid = max(1, min(int(mcfg.get("burst_min_valid_frames", 2)), frame_count))
 
     _log_measurement_config(
-        "measurement.photo",
+        "measure",
         pipe,
-        n=n,
-        interval_ms=interval_ms,
-        aggregation=aggregation,
-        outlier_ratio=outlier_ratio,
-        min_valid=min_valid,
+        burst_frame_count=frame_count,
+        burst_capture_interval_ms=interval_ms,
+        burst_min_valid_frames=min_valid,
         unit=unit,
     )
 
+    raw_frames = await asyncio.to_thread(
+        camera_service.capture_burst, frame_count, interval_ms
+    )
+    frames_captured = len(raw_frames)
+    if frames_captured == 0:
+        return _error(503, "CAMERA_NOT_AVAILABLE", errmsg.CAMERA_NOT_AVAILABLE)
+
     samples: list[tuple[Any, list[dict[str, Any]]]] = []
     last_error: Exception | None = None
-    frames_captured = 0
-
-    for i in range(n):
-        frame = await asyncio.to_thread(camera_service.get_latest_frame)
-        frames_captured += 1
-        if frame is None:
-            await asyncio.sleep(max(interval_ms, 50) / 1000.0)
-            continue
+    for frame in raw_frames:
         try:
             measurements = await asyncio.to_thread(
                 process_frame, frame, float(pixels_per_mm), unit
             )
-            samples.append((frame.copy(), measurements))
+            samples.append((frame, measurements))
         except (CalibrationNotSetError, NoObjectDetectedError, ValueError) as exc:
             last_error = exc
-        if i < n - 1 and interval_ms > 0:
-            await asyncio.sleep(interval_ms / 1000.0)
 
     if not samples:
         if isinstance(last_error, CalibrationNotSetError):
@@ -226,16 +138,14 @@ async def measurement_photo():
         if isinstance(last_error, ValueError) and str(last_error) == "INVALID_UNIT":
             return _error(400, "INVALID_UNIT", errmsg.INVALID_UNIT)
         logger.info(
-            "measurement.photo: NO_OBJECT_DETECTED (geçerli frame yok, captured=%s)",
+            "measure: NO_OBJECT_DETECTED (geçerli kare yok, captured=%s)",
             frames_captured,
         )
         return _error(404, "NO_OBJECT_DETECTED", errmsg.NO_OBJECT_DETECTED_PHOTO)
 
     try:
-        combined = combine_photo_samples(
+        combined = combine_burst_samples(
             samples,
-            aggregation=aggregation,
-            outlier_reject_ratio=outlier_ratio,
             min_valid_frames=min_valid,
             frames_captured=frames_captured,
         )
@@ -250,9 +160,9 @@ async def measurement_photo():
             ),
         )
 
-    frame = combined["frame"]
+    annotated = annotate_measurements(combined["frame"], combined["measurements"])
     jpeg = await asyncio.to_thread(
-        camera_service.encode_jpeg, frame, camera_service.snapshot_jpeg_quality
+        camera_service.encode_jpeg, annotated, camera_service.capture_jpeg_quality
     )
     if jpeg is None:
         return _error(503, "CAMERA_NOT_AVAILABLE", errmsg.CAMERA_NOT_AVAILABLE)
@@ -261,10 +171,6 @@ async def measurement_photo():
         "photo_base64": base64.b64encode(jpeg).decode("ascii"),
         "unit": unit,
         "measurements": combined["measurements"],
-        "display": {
-            "mode": display_mode,
-            "seconds": display_seconds if display_mode == "duration" else None,
-        },
         "quality": combined["quality"],
     }
 
@@ -340,122 +246,3 @@ async def measurement_debug(
         "binary_mask_png_base64": _encode_png_b64(result["binary"]),
         "annotated_png_base64": _encode_png_b64(result["annotated"]),
     }
-
-
-@ws_router.websocket("/ws/measurements")
-async def measurements_ws(websocket: WebSocket):
-    global _ws_active_connections
-    await websocket.accept()
-    _ws_active_connections += 1
-    logger.info(
-        "ws/measurements: client connected (active=%s)", _ws_active_connections
-    )
-    smoother: Optional[MeasurementSmoother] = None
-    last_window = -1
-
-    try:
-        while True:
-            cfg = _pipeline_cfg()
-            hz = float(cfg.get("pipeline_hz", 8))
-            interval = 1.0 / hz if hz > 0 else 0.125
-            window = int(cfg.get("overlay_smoothing_window", 3))
-            if smoother is None or window != last_window:
-                smoother = MeasurementSmoother(window)
-                last_window = window
-
-            settings = _settings()
-            unit = settings.get("unit", "mm")
-            if unit not in MM_PER_UNIT:
-                unit = "mm"
-
-            if not camera_service.is_available():
-                smoother.reset()
-                await websocket.send_json(
-                    {
-                        "timestamp": _now_iso(),
-                        "unit": unit,
-                        "status": "camera_unavailable",
-                        "code": "CAMERA_NOT_AVAILABLE",
-                        "message": errmsg.CAMERA_NOT_AVAILABLE,
-                        "measurements": [],
-                    }
-                )
-                await asyncio.sleep(interval)
-                continue
-
-            pixels_per_mm = calibration_service.get_pixels_per_mm()
-            if pixels_per_mm is None:
-                smoother.reset()
-                await websocket.send_json(
-                    {
-                        "timestamp": _now_iso(),
-                        "unit": unit,
-                        "status": "calibration_not_set",
-                        "code": "CALIBRATION_NOT_SET",
-                        "message": errmsg.CALIBRATION_NOT_SET,
-                        "measurements": [],
-                    }
-                )
-                await asyncio.sleep(interval)
-                continue
-
-            frame = camera_service.get_latest_frame()
-            if frame is None:
-                await websocket.send_json(
-                    {
-                        "timestamp": _now_iso(),
-                        "unit": unit,
-                        "status": "camera_unavailable",
-                        "code": "CAMERA_NOT_AVAILABLE",
-                        "message": errmsg.CAMERA_FRAME_UNAVAILABLE,
-                        "measurements": [],
-                    }
-                )
-                await asyncio.sleep(interval)
-                continue
-
-            try:
-                measurements = process_frame(frame, float(pixels_per_mm), unit)
-                measurements = smoother.push(measurements)
-                await websocket.send_json(
-                    {
-                        "timestamp": _now_iso(),
-                        "unit": unit,
-                        "status": "ok",
-                        "measurements": measurements,
-                    }
-                )
-            except NoObjectDetectedError:
-                smoother.reset()
-                await websocket.send_json(
-                    {
-                        "timestamp": _now_iso(),
-                        "unit": unit,
-                        "status": "no_object_detected",
-                        "code": "NO_OBJECT_DETECTED",
-                        "message": errmsg.NO_OBJECT_DETECTED,
-                        "measurements": [],
-                    }
-                )
-            except CalibrationNotSetError:
-                smoother.reset()
-                await websocket.send_json(
-                    {
-                        "timestamp": _now_iso(),
-                        "unit": unit,
-                        "status": "calibration_not_set",
-                        "code": "CALIBRATION_NOT_SET",
-                        "message": errmsg.CALIBRATION_NOT_SET,
-                        "measurements": [],
-                    }
-                )
-
-            await asyncio.sleep(interval)
-    except WebSocketDisconnect:
-        return
-    finally:
-        _ws_active_connections = max(0, _ws_active_connections - 1)
-        logger.info(
-            "ws/measurements: client disconnected (active=%s)",
-            _ws_active_connections,
-        )

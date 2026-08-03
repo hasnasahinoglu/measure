@@ -1,15 +1,9 @@
 /**
- * Canlı / Foto ölçüm ekranı — docs/05-UI_SPEC.md §4
+ * Canlı ekran — Vizör (düşük çözünürlük, CV yok) + Burst Ölçüm ("Ölç" butonu).
+ * docs/02-ARCHITECTURE.md, docs/05-UI_SPEC.md §4.
  */
 
-let detachLiveOverlayResize = null;
-let measurementsSocket = null;
-let lastLiveMeasurements = [];
-let lastLiveUnit = "mm";
-let liveWsRetryTimer = null;
-let photoResultTimer = null;
-let photoModeActive = false;
-let streamUrlCache = null;
+let measuring = false;
 
 function setLiveStatusHint(text) {
   const el = document.getElementById("live-status-hint");
@@ -23,210 +17,118 @@ function setLiveStatusHint(text) {
   el.classList.remove("hidden");
 }
 
-function setLiveLoading(on) {
+function setLiveLoading(on, text) {
   const el = document.getElementById("live-loading");
   if (!el) return;
+  const label = document.getElementById("live-loading-text");
+  if (label && text) label.textContent = text;
   el.classList.toggle("hidden", !on);
   el.setAttribute("aria-hidden", on ? "false" : "true");
 }
 
-function redrawLiveOverlay() {
-  const img = document.getElementById("camera-stream");
-  const canvas = document.getElementById("overlay-canvas");
-  if (!img || !canvas) return;
-  if (lastLiveMeasurements.length) {
-    drawMeasurementsOverlay(img, canvas, lastLiveMeasurements, lastLiveUnit);
-  } else {
-    clearOverlay(canvas);
-    syncOverlayCanvas(img, canvas);
-  }
-}
-
-function handleMeasurementsMessage(data) {
-  if (photoModeActive || state.displayMode === "photo") return;
-
-  lastLiveUnit = data.unit || state.unit || "mm";
-  const status = data.status || "ok";
-
-  if (status === "ok") {
-    lastLiveMeasurements = data.measurements || [];
-    setLiveStatusHint("");
-    redrawLiveOverlay();
-    return;
-  }
-
-  lastLiveMeasurements = [];
-  redrawLiveOverlay();
-
-  if (status === "calibration_not_set") {
-    setLiveStatusHint("Kalibrasyon gerekli — Ayarlar → Referans Ayarla");
-  } else if (status === "no_object_detected") {
-    setLiveStatusHint("Nesne bekleniyor");
-  } else if (status === "camera_unavailable") {
-    setLiveStatusHint("Kamera bağlantısı yok");
-  } else {
-    setLiveStatusHint(data.message || "Ölçüm bekleniyor");
-  }
-}
-
-function handleWsDisconnected() {
-  setLiveStatusHint("Ölçüm bağlantısı koptu — yeniden deneniyor…");
-}
-
-function connectMeasurementsWs() {
-  if (measurementsSocket &&
-      (measurementsSocket.readyState === WebSocket.OPEN ||
-       measurementsSocket.readyState === WebSocket.CONNECTING)) {
-    return;
-  }
-
-  const url = getMeasurementsWsUrl();
-  const ws = new WebSocket(url);
-  measurementsSocket = ws;
-
-  ws.onmessage = (ev) => {
-    try {
-      handleMeasurementsMessage(JSON.parse(ev.data));
-    } catch (_) {
-      /* ignore */
-    }
-  };
-
-  ws.onclose = () => {
-    if (measurementsSocket === ws) measurementsSocket = null;
-    handleWsDisconnected();
-    clearTimeout(liveWsRetryTimer);
-    liveWsRetryTimer = setTimeout(connectMeasurementsWs, 1500);
-  };
-
-  ws.onerror = () => {
-    try { ws.close(); } catch (_) { /* ignore */ }
-  };
-}
-
-function restoreLiveStream() {
-  photoModeActive = false;
-  clearTimeout(photoResultTimer);
-  photoResultTimer = null;
-  const img = document.getElementById("camera-stream");
-  if (img && streamUrlCache) img.src = streamUrlCache;
-  lastLiveMeasurements = [];
-  redrawLiveOverlay();
-  setLiveStatusHint(state.displayMode === "photo" ? "Foto modu — Foto Ölç'e basın" : "");
-  updateCaptureButton();
-}
-
-function applyDisplayModeUI() {
-  updateCaptureButton();
-  if (state.displayMode === "photo") {
-    if (!photoModeActive) {
-      setLiveStatusHint("Foto modu — Foto Ölç'e basın");
-    }
-  } else if (!photoModeActive) {
-    setLiveStatusHint("");
-    restoreLiveStream();
-  }
-}
-
-function updateCaptureButton() {
-  const btn = document.getElementById("photo-capture-btn");
-  const manual = document.getElementById("manual-measure-btn");
+function updateMeasureButtonState() {
+  const btn = document.getElementById("measure-btn");
   if (!btn) return;
-  const showPhoto = state.displayMode === "photo";
-  btn.classList.toggle("hidden", !showPhoto || photoModeActive);
-  if (manual) manual.classList.toggle("hidden", showPhoto && !photoModeActive);
+  btn.disabled = measuring;
+  if (!measuring) {
+    setLiveStatusHint(
+      state.isCalibrated ? "" : "Kalibrasyon gerekli — Ayarlar → Referans Ayarla"
+    );
+  }
 }
 
-async function runPhotoMeasurement() {
-  const btn = document.getElementById("photo-capture-btn");
-  const n = state.photoMode?.average_frame_count || 5;
-  photoModeActive = true;
-  updateCaptureButton();
-  setLiveStatusHint(`Ölçülüyor… ${n} frame yakalanıyor`);
-  setLiveLoading(true);
-  if (btn) btn.disabled = true;
+function formatMeasurementLabel(m, unit) {
+  if (m.contour_type === "circle") {
+    return `Ø ${m.diameter_value} ${unit} · ${m.id}`;
+  }
+  return `${m.length_value} ${unit} · ${m.id}`;
+}
+
+function showMeasureResult(data) {
+  const panel = document.getElementById("measure-result");
+  const img = document.getElementById("measure-result-photo");
+  const list = document.getElementById("measure-result-values");
+  const qualityEl = document.getElementById("measure-result-quality");
+  if (!panel || !img || !list) return;
+
+  img.src = `data:image/jpeg;base64,${data.photo_base64}`;
+  list.innerHTML = "";
+  (data.measurements || []).forEach((m) => {
+    const li = document.createElement("li");
+    li.textContent = formatMeasurementLabel(m, data.unit || state.unit || "mm");
+    list.appendChild(li);
+  });
+
+  const q = data.quality || {};
+  if (qualityEl) {
+    const stdParts = Object.entries(q.stddev_by_id || {}).map(
+      ([id, v]) => `σ(${id})=${Number(v).toFixed(3)}`
+    );
+    qualityEl.textContent =
+      `Kullanılan kare: ${q.frames_valid ?? "?"}/${q.frames_captured ?? "?"}` +
+      (stdParts.length ? ` · ${stdParts.join(", ")}` : "");
+  }
+
+  panel.classList.remove("hidden");
+}
+
+function closeMeasureResult() {
+  document.getElementById("measure-result")?.classList.add("hidden");
+}
+
+async function runMeasure() {
+  if (measuring) return;
+  if (!state.isCalibrated) {
+    showToast("Kalibrasyon gerekli — önce Ayarlar → Referans Ayarla");
+    return;
+  }
+
+  measuring = true;
+  updateMeasureButtonState();
+  setLiveLoading(true, "Ölçülüyor… kareler yakalanıyor");
 
   try {
-    const res = await fetch(`${API_BASE}/api/measurement/photo`, { method: "POST" });
+    const res = await fetch(`${API_BASE}/api/measure`, { method: "POST" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.message || "Foto ölçümü başarısız");
+      throw new Error(data.message || "Ölçüm başarısız");
     }
 
-    const img = document.getElementById("camera-stream");
-    if (!streamUrlCache && img) streamUrlCache = img.src || getCameraStreamUrl();
-    if (img && data.photo_base64) {
-      img.src = `data:image/jpeg;base64,${data.photo_base64}`;
-    }
-
-    lastLiveUnit = data.unit || state.unit || "mm";
-    lastLiveMeasurements = data.measurements || [];
-    redrawLiveOverlay();
-
-    const q = data.quality || {};
-    const stdOuter = q.stddev_by_id?.outer;
-    const stdText =
-      stdOuter != null ? ` · σ(outer)=${Number(stdOuter).toFixed(3)}` : "";
-    setLiveStatusHint(
-      `Kullanılan ${q.frames_used ?? "?"}/${q.frames_captured ?? n} frame` +
-        (q.frames_rejected ? ` · elenen ${q.frames_rejected}` : "") +
-        stdText
-    );
-
-    const display = data.display || {};
-    clearTimeout(photoResultTimer);
-    if (display.mode === "until_esc") {
-      setLiveStatusHint(
-        (document.getElementById("live-status-hint")?.textContent || "") +
-          " — ESC ile kapat"
-      );
-    } else {
-      const sec = Number(display.seconds || state.photoMode?.result_display_seconds || 5);
-      photoResultTimer = setTimeout(restoreLiveStream, sec * 1000);
-    }
+    state.lastMeasurement = { unit: data.unit, measurements: data.measurements };
+    showMeasureResult(data);
   } catch (err) {
-    showToast(err.message || "Foto ölçümü başarısız");
-    restoreLiveStream();
+    showToast(err.message || "Ölçüm başarısız");
   } finally {
+    measuring = false;
     setLiveLoading(false);
-    if (btn) btn.disabled = false;
-    updateCaptureButton();
+    updateMeasureButtonState();
   }
 }
 
-function initLiveOverlay() {
+function initLiveScreen() {
   const img = document.getElementById("camera-stream");
-  const canvas = document.getElementById("overlay-canvas");
-  if (!img || !canvas) return;
+  if (!img) return;
 
   bindCameraStream(img);
-  streamUrlCache = getCameraStreamUrl();
-  detachLiveOverlayResize?.();
-  detachLiveOverlayResize = attachOverlayResize(img, canvas, () => {
-    redrawLiveOverlay();
-  });
-  connectMeasurementsWs();
 
-  document.getElementById("photo-capture-btn")?.addEventListener("click", () => {
-    runPhotoMeasurement();
+  document.getElementById("measure-btn")?.addEventListener("click", () => {
+    runMeasure();
+  });
+  document.getElementById("measure-result-close")?.addEventListener("click", () => {
+    closeMeasureResult();
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && photoModeActive && state.displayMode === "photo") {
-      restoreLiveStream();
+    if (e.key !== "Escape") return;
+    const panel = document.getElementById("measure-result");
+    if (panel && !panel.classList.contains("hidden")) {
+      closeMeasureResult();
     }
   });
 
-  applyDisplayModeUI();
+  updateMeasureButtonState();
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  if (!state.photoMode) {
-    state.photoMode = {
-      average_frame_count: 5,
-      result_display: "duration",
-      result_display_seconds: 5,
-    };
-  }
-  initLiveOverlay();
+  initLiveScreen();
 });

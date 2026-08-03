@@ -1,5 +1,8 @@
 """
 Pydantic şemaları — docs/03-API_SPEC.md
+
+Mimari: Vizör (düşük çözünürlük, CV yok) + Burst Ölçüm (4K, "Ölç" ile tetiklenir).
+Canlı/Foto modu ayrımı yoktur (docs/02-ARCHITECTURE.md).
 """
 
 from __future__ import annotations
@@ -7,12 +10,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 Unit = Literal["mm", "cm", "inç"]
-DisplayMode = Literal["live", "photo"]
-ResultDisplay = Literal["duration", "until_esc"]
 ContourType = Literal["circle", "line"]
 
 
@@ -23,6 +24,14 @@ class ErrorResponse(BaseModel):
 
 
 # --- Kalibrasyon (03-API_SPEC.md §2) ---
+
+class CalibrationCaptureResponse(BaseModel):
+    """POST /api/calibration/capture — 4K kalibrasyon fotoğrafı."""
+
+    photo_base64: str
+    width: int
+    height: int
+
 
 class CalibrationSetRequest(BaseModel):
     pixel_diameter: float = Field(..., gt=0)
@@ -48,12 +57,6 @@ class CalibrationStatusResponse(BaseModel):
 
 # --- Ayarlar / tam config (03-API_SPEC.md §3) ---
 
-class PhotoModeSettings(BaseModel):
-    average_frame_count: int = Field(5, ge=1)
-    result_display: ResultDisplay = "duration"
-    result_display_seconds: int = Field(5, ge=1)
-
-
 class ManualMeasureConfig(BaseModel):
     snap_origin_tolerance_px: float = Field(10, ge=0, le=200)
     snap_axis_tolerance_deg: float = Field(3, ge=0, le=45)
@@ -67,15 +70,23 @@ class ServerConfig(BaseModel):
 
 
 class CameraConfig(BaseModel):
+    """Vizör (düşük çözünürlük, sadece MJPEG) ve burst-capture (4K ham) ayarları ayrıdır."""
+
     # int index veya video yolu (str)
     device_index: int | str
     capture_backend: Literal["auto", "dshow", "msmf", "v4l2"] = "auto"
-    width: int = Field(..., ge=160, le=7680)
-    height: int = Field(..., ge=120, le=4320)
+    # Kamera donanımının sürekli okuduğu ham çözünürlük — burst ölçüm ve
+    # kalibrasyon bu çözünürlükte çalışır (ör. 4K).
+    capture_width: int = Field(..., ge=160, le=7680)
+    capture_height: int = Field(..., ge=120, le=4320)
     requested_fps: float = Field(..., gt=0, le=240)
-    stream_target_fps: float = Field(..., gt=0, le=120)
-    stream_jpeg_quality: int = Field(..., ge=1, le=100)
-    snapshot_jpeg_quality: int = Field(..., ge=1, le=100)
+    # Sadece vizör (MJPEG stream) için düşürülmüş çözünürlük — CV işlemi yapılmaz.
+    viewfinder_width: int = Field(..., ge=160, le=7680)
+    viewfinder_height: int = Field(..., ge=120, le=4320)
+    viewfinder_target_fps: float = Field(..., gt=0, le=120)
+    viewfinder_jpeg_quality: int = Field(..., ge=1, le=100)
+    # Burst ölçüm sonucu / kalibrasyon fotoğrafı / manuel ölçüm snapshot'ı için kalite.
+    capture_jpeg_quality: int = Field(..., ge=1, le=100)
 
 
 class CalibrationConfig(BaseModel):
@@ -110,19 +121,26 @@ class CvPipelineConfig(BaseModel):
     exclude_border_contours: bool = True
     border_margin_px: int = Field(5, ge=0, le=200)
     object_selection: Literal["largest", "all"] = "largest"
-    pipeline_hz: float = Field(8, gt=0, le=60)
-    overlay_smoothing_window: int = Field(3, ge=1, le=30)
-    photo_mode_frame_count: int = Field(10, ge=1, le=120)
-    photo_mode_capture_interval_ms: int = Field(50, ge=0, le=5000)
-    photo_mode_aggregation: Literal["mean", "median"] = "median"
-    photo_mode_outlier_reject_ratio: float = Field(0, ge=0, le=1)
-    photo_mode_min_valid_frames: int = Field(5, ge=1, le=120)
+
+
+class MeasurementConfig(BaseModel):
+    """Burst ölçüm ayarları (docs/04-CV_PIPELINE.md §6)."""
+
+    burst_frame_count: int = Field(3, ge=1, le=10)
+    burst_capture_interval_ms: int = Field(80, ge=0, le=5000)
+    burst_min_valid_frames: int = Field(2, ge=1, le=10)
+
+    @model_validator(mode="after")
+    def _check_min_valid(self) -> "MeasurementConfig":
+        if self.burst_min_valid_frames > self.burst_frame_count:
+            raise ValueError(
+                "burst_min_valid_frames, burst_frame_count'tan büyük olamaz"
+            )
+        return self
 
 
 class AppSettingsBlock(BaseModel):
     unit: Unit = "mm"
-    display_mode: DisplayMode = "live"
-    photo_mode: PhotoModeSettings = Field(default_factory=PhotoModeSettings)
 
 
 class FullConfigModel(BaseModel):
@@ -132,6 +150,7 @@ class FullConfigModel(BaseModel):
     camera: CameraConfig
     calibration: CalibrationConfig
     cv_pipeline: CvPipelineConfig
+    measurement: MeasurementConfig
     manual_measure: ManualMeasureConfig
     settings: AppSettingsBlock
 
@@ -143,6 +162,7 @@ class FullConfigUpdateRequest(BaseModel):
     camera: Optional[CameraConfig] = None
     calibration: Optional[CalibrationConfig] = None
     cv_pipeline: Optional[CvPipelineConfig] = None
+    measurement: Optional[MeasurementConfig] = None
     manual_measure: Optional[ManualMeasureConfig] = None
     settings: Optional[AppSettingsBlock] = None
 
@@ -154,28 +174,6 @@ class SettingsUpdateResponse(BaseModel):
     camera_restarting: bool = False
 
 
-# Geriye uyumluluk (eski düz şema tüketicileri)
-class SettingsModel(BaseModel):
-    unit: Unit = "mm"
-    display_mode: DisplayMode = "live"
-    photo_mode: PhotoModeSettings = Field(default_factory=PhotoModeSettings)
-    manual_measure: Optional[ManualMeasureConfig] = None
-
-
-class PhotoModeSettingsUpdate(BaseModel):
-    average_frame_count: Optional[int] = Field(None, ge=1)
-    result_display: Optional[ResultDisplay] = None
-    result_display_seconds: Optional[int] = Field(None, ge=1)
-
-
-class SettingsUpdateRequest(BaseModel):
-    """Eski kısmi şema — FullConfigUpdateRequest tercih edilir."""
-
-    unit: Optional[Unit] = None
-    display_mode: Optional[DisplayMode] = None
-    photo_mode: Optional[PhotoModeSettingsUpdate] = None
-
-
 # --- Tanı (03-API_SPEC.md — GET /api/diagnostics) ---
 
 class DiagnosticsCamera(BaseModel):
@@ -183,10 +181,11 @@ class DiagnosticsCamera(BaseModel):
     is_restarting: bool = False
     device_index: int | str
     capture_backend: str
-    resolution: dict
+    capture_resolution: dict
+    viewfinder_resolution: dict
     fps: Optional[float] = None
     requested_fps: float = 0
-    stream_target_fps: float = 0
+    viewfinder_target_fps: float = 0
 
 
 class DiagnosticsCalibration(BaseModel):
@@ -196,18 +195,13 @@ class DiagnosticsCalibration(BaseModel):
     reference_real_diameter_mm: Optional[float] = None
 
 
-class DiagnosticsWebsocket(BaseModel):
-    measurements_active_connections: int = 0
-
-
 class DiagnosticsResponse(BaseModel):
     timestamp: str
     camera: DiagnosticsCamera
     calibration: DiagnosticsCalibration
     cv_pipeline: dict
-    photo_mode: dict
+    measurement: dict
     manual_measure: dict
-    websocket: DiagnosticsWebsocket
 
 
 # --- Ölçüm (03-API_SPEC.md §4) ---
@@ -226,33 +220,20 @@ class MeasurementItem(BaseModel):
     length_px: Optional[float] = None
 
 
-class MeasurementsMessage(BaseModel):
-    timestamp: datetime
-    unit: Unit
-    measurements: list[MeasurementItem]
-
-
-class PhotoDisplayInfo(BaseModel):
-    mode: ResultDisplay
-    seconds: Optional[int] = None
-
-
-class PhotoQualityInfo(BaseModel):
+class BurstQualityInfo(BaseModel):
     frames_captured: int
     frames_valid: int
-    frames_used: int
-    frames_rejected: int
-    frames_failed_detection: int = 0
-    aggregation: Literal["mean", "median"]
+    frames_no_detection: int = 0
     stddev_by_id: dict[str, float] = Field(default_factory=dict)
 
 
-class PhotoMeasurementResponse(BaseModel):
+class MeasureResponse(BaseModel):
+    """POST /api/measure — burst ölçüm sonucu (annotated 4K fotoğraf + medyan değerler)."""
+
     photo_base64: str
     unit: Unit
     measurements: list[MeasurementItem]
-    display: PhotoDisplayInfo
-    quality: Optional[PhotoQualityInfo] = None
+    quality: BurstQualityInfo
 
 
 class ManualMeasurementRequest(BaseModel):

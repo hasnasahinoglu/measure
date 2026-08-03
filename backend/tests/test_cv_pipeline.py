@@ -42,8 +42,6 @@ def _default_cv_cfg(**overrides):
         "exclude_border_contours": True,
         "border_margin_px": 5,
         "object_selection": "largest",
-        "pipeline_hz": 8,
-        "overlay_smoothing_window": 3,
     }
     base.update(overrides)
     return base

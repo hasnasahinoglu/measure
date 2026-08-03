@@ -17,7 +17,7 @@ Her ayar `backend/config.json` içinde. Bir alanı değiştirdikten sonra:
   (M7'de bu otomatikleştirildi, "camera_restarting" bildirimini bekleyin).
 - `server.*` değiştiyseniz → backend'i **elle** yeniden başlatmanız gerekir
   (`restart_required` uyarısı çıkar).
-- Diğer her şey (cv_pipeline, photo_mode, manual_measure, calibration) canlı
+- Diğer her şey (cv_pipeline, measurement, manual_measure, calibration) canlı
   okunur, restart gerekmez.
 
 Ayarlar Paneli'nden (M7) de bu alanların çoğunu değiştirebilirsiniz —
@@ -34,12 +34,18 @@ elle `config.json` düzenlemek zorunda değilsiniz, panel de aynı dosyaya yazı
 | `cors_origins` | Frontend'in çalıştığı adres(ler) — buraya eklenmezse tarayıcı konsolunda CORS hatası görürsünüz |
 
 ### `camera`
+Kamera artık **ikili çözünürlük** modeliyle çalışır: arka planda sürekli
+`capture_width/height` (ör. 4K) çözünürlüğünde ham kare okunur; vizör akışı bu
+karelerin `viewfinder_width/height`'a (ör. 1080p) küçültülmüş, CV işlemsiz
+halidir.
+
 | Alan | Ne işe yarar | Ne zaman değiştirilir |
 |---|---|---|
 | `device_index` | Kamera index'i (int) veya video dosyası yolu | Yanlış/başka kamera açılıyorsa |
 | `capture_backend` | `auto` / `dshow` / `msmf` / `v4l2` | Windows'ta "can't grab frame" hatası → `dshow` deneyin |
-| `resolution`, `fps` | Çözünürlük/FPS | Görüntü çok düşük/yüksek kaliteyse, performans sorunuysa |
-| `jpeg_quality` | Stream/snapshot JPEG kalitesi | Bant genişliği/kalite dengesi |
+| `capture_width`, `capture_height`, `requested_fps` | Burst ölçüm/kalibrasyon için ham yakalama çözünürlüğü/FPS | Kamera 4K desteklemiyorsa düşürün; performans sorunuysa `requested_fps` azaltın |
+| `viewfinder_width`, `viewfinder_height`, `viewfinder_target_fps`, `viewfinder_jpeg_quality` | Sadece kadraj için düşük çözünürlüklü vizör akışı | Vizör donuk/yavaşsa çözünürlük veya FPS düşürün |
+| `capture_jpeg_quality` | Burst/kalibrasyon fotoğraflarının JPEG kalitesi | Bant genişliği/kalite dengesi |
 | retry/reconnect parametreleri | Kamera koparsa yeniden bağlanma davranışı | Kamera sık kopuyorsa süreleri artırın |
 
 ### `calibration`
@@ -68,21 +74,22 @@ kontrol edin.
 | `use_clahe`, `clahe_clip_limit`, `clahe_tile_grid` | Kontrast eşitleme (parlama/gölge) | Metal yüzeyde parlama varsa `true` yapıp deneyin |
 | `exclude_border_contours`, `border_margin_px` | Kadraj kenarına değen nesneleri eleme | Kenar nesnesi yanlışlıkla ölçülüyorsa açık tutun |
 | `object_selection` | `largest` / `all` | Tek nesne varken `largest`, çoklu nesne saymak için `all` |
-| `overlay_smoothing_window` | Canlı ekranda ölçüm titremesini azaltma | Overlay çok titriyorsa artırın (1 = kapalı) |
-| `pipeline_hz` | Canlı modda pipeline'ın çalışma hızı | Performans düşükse azaltın |
 
-### `photo_mode` (M5)
+> Not: `cv_pipeline` artık yalnızca burst ölçümdeki her bir kareye uygulanır;
+> sürekli çalışan bir "canlı pipeline" veya overlay yumuşatma yoktur
+> (`overlay_smoothing_window`, `pipeline_hz` kaldırıldı).
+
+### `measurement` (M10 — Burst Ölçüm)
 | Alan | Ne işe yarar |
 |---|---|
-| `photo_mode_frame_count` | Kaç frame yakalanıp ortalanacak (default 10) |
-| `photo_mode_capture_interval_ms` | Frame'ler arası bekleme (default 50ms) |
-| `photo_mode_aggregation` | `mean` / `median` (default median — aykırı değere dayanıklı) |
-| `photo_mode_outlier_reject_ratio` | Aykırı frame'leri eleme oranı (0 = kapalı) |
-| `photo_mode_min_valid_frames` | Yetersizse `INSUFFICIENT_VALID_FRAMES` (422) hatası döner |
+| `burst_frame_count` | "Ölç" basıldığında kaç 4K kare yakalanıp bağımsız işleneceği (default 3) |
+| `burst_capture_interval_ms` | Kareler arası bekleme (default 80ms) |
+| `burst_min_valid_frames` | Yetersizse `INSUFFICIENT_VALID_FRAMES` (422) hatası döner (default 2) |
 
-**Not:** UI'daki `settings.photo_mode.average_frame_count` varsa öncelikli,
-yoksa `cv_pipeline.photo_mode_frame_count` kullanılıyor — ikisinin de aynı
-değeri gösterdiğinden emin olun, karışıklık burada çıkabilir.
+Sonuç, geçerli karelerin ölçümlerinden **id bazlı medyan** alınarak hesaplanır
+(mean değil — aykırı/gürültülü kareye karşı dayanıklı) ve medyana en yakın
+karenin üzerine çizim yapılıp tek bir 4K fotoğraf olarak döner
+(`04-CV_PIPELINE.md` §6).
 
 ### `manual_measure` (M6)
 | Alan | Ne işe yarar |
@@ -95,28 +102,34 @@ değeri gösterdiğinden emin olun, karışıklık burada çıkabilir.
 | Alan | Ne işe yarar |
 |---|---|
 | `unit` | mm/cm/inç — tüm ekranlarda ortak |
-| mod (canlı/foto) | Aktif ölçüm modu |
+
+> Not: Eski `display_mode` (canlı/foto) ayrımı kaldırıldı — tek bir ekran
+> modeli var: "Vizör + Ölç" (bkz. `05-UI_SPEC.md` §4).
 
 ---
 
 ## 2. Sıralı Test Planı (M2 → M9 birleşik)
 
-### Adım 1 — Kalibrasyon (M2)
-1. Kalibrasyon ekranını açın, video responsive mi, çember tam video üzerinde
-   ortalanmış mı kontrol edin.
+### Adım 1 — Kalibrasyon (M2, foto-tabanlı)
+1. Kalibrasyon ekranını açın; `POST /api/calibration/capture` ile alınan
+   statik 4K fotoğraf yükleniyor mu, çember foto üzerinde ortalanmış mı
+   kontrol edin. Gerekirse "Yeniden Çek" ile fotoğrafı yenileyin.
 2. 1 TL ile kalibre edin, `pixels_per_mm` config'e yazıldı mı bakın.
 
-### Adım 2 — Foto modu tekli ölçüm (M3 çekirdek + M5)
+### Adım 2 — Burst ölçüm tekli (M3 çekirdek + M10)
 1. Tek bir **yuvarlak** nesneyi (madeni para, disk) kameraya koyun.
-2. `POST /api/measurement/photo` çağırın veya UI'dan "Foto Ölç".
+2. `POST /api/measure` çağırın veya UI'dan "Ölç" butonuna basın.
 3. `contour_type: "circle"` ve `diameter_value` gerçek değere yakın mı
    (±%2-3 tolerans makul) kontrol edin.
-4. `quality` alanındaki `frames_captured/valid/used/rejected` ve `stddev`
-   mantıklı mı bakın — stddev çok yüksekse ışık/titreşim sorunu olabilir.
+4. `quality` alanındaki `frames_captured/frames_valid/frames_no_detection` ve
+   `stddev_by_id` mantıklı mı bakın — stddev çok yüksekse ışık/titreşim
+   sorunu olabilir.
 5. Aynısını **düz kenarlı** bir nesneyle tekrarlayın, `contour_type: "line"`
    bekleyin.
 6. Elinizde varsa bir **rondela/pul** (iç+dış çeper) ile deneyin,
    `outer_0` / `outer_0_inner_1` gibi eşleşen id'leri kontrol edin.
+7. Sonuç panelinin ekranda "Kapat" demeden kalıcı durduğunu doğrulayın
+   (otomatik kapanma olmamalı).
 
 **Algılama sorunu çıkarsa:** önce `invert_binary`, sonra `use_clahe`,
 sonra `circularity_threshold`/`approx_epsilon_ratio` deneyin (yukarıdaki
@@ -133,13 +146,15 @@ kontur nesneyi doğru sarıyor mu görsel olarak kontrol edin.
 3. Bir nesneyi kadraj kenarına doğru itin, `exclude_border_contours: true`
    iken elenip elenmediğini kontrol edin.
 
-### Adım 4 — Canlı mod (M4)
-1. Canlı ekranı açın, `WS /ws/measurements` bağlanıyor mu (overlay geliyor mu).
-2. Kalibre edilmiş nesneyi hafifçe oynatın, overlay ne kadar titriyor —
-   çok titriyorsa `overlay_smoothing_window`'u artırın.
-3. Kamerayı geçici olarak sökün/kabloyu çekin: UI çökmeden
+### Adım 4 — Vizör akışı (M4 → M10)
+1. Ana ekranı açın, vizör akışının (MJPEG, düşük çözünürlük) akıcı geldiğini
+   ve üzerinde herhangi bir CV çizimi/overlay OLMADIĞINI doğrulayın (vizör
+   sadece kadraj için).
+2. Kamerayı geçici olarak sökün/kabloyu çekin: UI çökmeden
    "camera_unavailable" durumunu gösteriyor mu kontrol edin, sonra kamerayı
    takıp otomatik toparlanıyor mu bakın.
+3. "Ölç" butonuna basarken vizörün donmadığını, burst yakalama sırasında
+   yükleniyor göstergesinin (loading) çalıştığını kontrol edin.
 
 ### Adım 5 — Manuel ölçüm (M6)
 1. Kalibrasyon yokken bu ekrana girin, "Ölç" engellenip uyarı çıkıyor mu
@@ -161,9 +176,9 @@ kontur nesneyi doğru sarıyor mu görsel olarak kontrol edin.
 4. "Varsayılanlara Sıfırla" butonunu deneyin.
 
 ### Adım 7 — Görsel tutarlılık (M8)
-1. Tüm ekranlar arasında gezinin (canlı, kalibrasyon, foto, manuel, ayarlar):
+1. Tüm ekranlar arasında gezinin (ana/vizör, kalibrasyon, manuel, ayarlar):
    renk paleti, buton stilleri, spacing tutarlı mı.
-2. Hata/boş durumları (kamera yok, kalibrasyon yok, WS koptu) her ekranda
+2. Hata/boş durumları (kamera yok, kalibrasyon yok, yetersiz kare) her ekranda
    benzer görsel dille mi gösteriliyor.
 3. Klavye ile gezinme (ESC ile geri dönüş) her ekranda tutarlı mı.
 
@@ -180,8 +195,8 @@ kontur nesneyi doğru sarıyor mu görsel olarak kontrol edin.
 | Küçük nesne algılanmıyor | `cv_pipeline.min_contour_area` (düşür) |
 | Nesne içinde sahte delik/boşluk | `cv_pipeline.morph_close_iterations` |
 | Metal parlaması ölçümü bozuyor | `cv_pipeline.use_clahe: true` |
-| Canlı overlay çok titriyor | `cv_pipeline.overlay_smoothing_window` (artır) |
-| Foto modu sonucu tutarsız (yüksek stddev) | `photo_mode_frame_count` artır, `photo_mode_aggregation: median` |
+| Burst ölçüm sonucu tutarsız (yüksek stddev) | `measurement.burst_frame_count` artır (daha çok kare → daha sağlam medyan) |
+| Burst sırasında sık `INSUFFICIENT_VALID_FRAMES` | `measurement.burst_min_valid_frames` düşür veya `burst_capture_interval_ms` artır |
 | Kamera "can't grab frame" (Windows) | `camera.capture_backend: dshow` |
 | Kamera sık kopuyor | `camera` retry/reconnect parametrelerini artır |
 | Manuel ölçümde snap çok agresif/pasif | `manual_measure.snap_origin_tolerance_px` |
@@ -190,13 +205,13 @@ kontur nesneyi doğru sarıyor mu görsel olarak kontrol edin.
 
 ## 4. Tamamlama Kontrol Listesi
 
-- [ ] Kalibrasyon (1 TL) doğru sonuç veriyor
-- [ ] Foto modu — tekli yuvarlak nesne doğru
-- [ ] Foto modu — tekli düz kenarlı nesne doğru
-- [ ] Foto modu — rondela (iç+dış çeper) doğru eşleşiyor
+- [ ] Kalibrasyon (1 TL, foto-tabanlı) doğru sonuç veriyor
+- [ ] Burst ölçüm — tekli yuvarlak nesne doğru
+- [ ] Burst ölçüm — tekli düz kenarlı nesne doğru
+- [ ] Burst ölçüm — rondela (iç+dış çeper) doğru eşleşiyor
 - [ ] Çoklu nesne (`object_selection: all`) doğru listeliyor
 - [ ] Kenar nesnesi elenme davranışı doğru
-- [ ] Canlı overlay doğru konumda, titreme kabul edilebilir
+- [ ] Vizör akışı CV içermiyor, akıcı; ölçüm sonucu "Kapat"a kadar kalıcı
 - [ ] Kamera kopma/toparlanma senaryosu UI'yı çökertmiyor
 - [ ] Manuel ölçüm — bilinen mesafe ile doğrulandı
 - [ ] Manuel ölçüm — snap davranışı çalışıyor

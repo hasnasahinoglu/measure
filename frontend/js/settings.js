@@ -51,8 +51,6 @@ function fillSettingsForm(config) {
   const calAt = document.getElementById("settings-cal-at-ro");
   if (ppm) ppm.value = config.calibration?.pixels_per_mm ?? "—";
   if (calAt) calAt.value = config.calibration?.last_calibrated_at ?? "—";
-
-  togglePhotoSettingsVisibility();
 }
 
 function collectSettingsPatch() {
@@ -85,8 +83,6 @@ function collectSettingsPatch() {
 function applyConfigToAppState(config) {
   if (!config?.settings) return;
   state.unit = config.settings.unit || "mm";
-  state.displayMode = config.settings.display_mode || "live";
-  state.photoMode = config.settings.photo_mode || state.photoMode;
   if (config.manual_measure) state.manualMeasure = config.manual_measure;
   if (config.calibration) {
     state.referenceRealDiameterMm =
@@ -98,7 +94,6 @@ function applyConfigToAppState(config) {
     state.uiCircleMoveStepPx =
       config.calibration.ui_circle_move_step_px ?? state.uiCircleMoveStepPx;
   }
-  if (typeof applyDisplayModeUI === "function") applyDisplayModeUI();
 }
 
 function setSettingsStatus(text, isError = false) {
@@ -119,26 +114,13 @@ async function loadSettingsIntoPanel() {
       applyConfigToAppState(data);
     } else if (data.unit) {
       applyConfigToAppState({
-        settings: {
-          unit: data.unit,
-          display_mode: data.display_mode,
-          photo_mode: data.photo_mode,
-        },
+        settings: { unit: data.unit },
         manual_measure: data.manual_measure,
       });
     }
   } catch (_) {
     /* backend yok */
   }
-}
-
-function togglePhotoSettingsVisibility() {
-  const block = document.getElementById("settings-photo-fields");
-  if (!block) return;
-  const mode =
-    document.querySelector('input[data-path="settings.display_mode"]:checked')?.value ||
-    "live";
-  block.classList.toggle("hidden", mode !== "photo");
 }
 
 async function persistSettings(partial) {
@@ -188,10 +170,6 @@ function initSettingsPanel() {
   document.getElementById("btn-reference-setup")?.addEventListener("click", () => {
     closeSettingsPanel();
     if (typeof openCalibrationScreen === "function") openCalibrationScreen();
-  });
-
-  document.querySelectorAll('input[data-path="settings.display_mode"]').forEach((el) => {
-    el.addEventListener("change", togglePhotoSettingsVisibility);
   });
 
   document.getElementById("settings-form")?.addEventListener("submit", async (e) => {

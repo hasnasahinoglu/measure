@@ -1,6 +1,8 @@
 /**
  * Kalibrasyon ekranı — docs/05-UI_SPEC.md §3
- * Çap: +/- ; konum: ok tuşları / butonlar (frame içinde)
+ * Vizör yerine POST /api/calibration/capture ile alınan ham 4K fotoğraf üzerinde
+ * çalışır (docs/02-ARCHITECTURE.md) — pixels_per_mm burst ölçümle aynı çözünürlük
+ * uzayında hesaplanır. Çap: +/- ; konum: ok tuşları / butonlar (foto içinde).
  */
 
 let circleDiameterPx = 300;
@@ -11,6 +13,7 @@ let circleCenterX = null;
 let circleCenterY = null;
 let rafId = null;
 let detachOverlayResize = null;
+let calibrationPhotoReady = false;
 
 function parseRealValue(raw, fallback) {
   const trimmed = (raw || "").trim();
@@ -25,6 +28,13 @@ function getCalibrationElements() {
     img: document.getElementById("calibration-stream"),
     canvas: document.getElementById("calibration-canvas"),
   };
+}
+
+function setCalibrationLoading(on) {
+  const el = document.getElementById("calibration-loading");
+  if (!el) return;
+  el.classList.toggle("hidden", !on);
+  el.setAttribute("aria-hidden", on ? "false" : "true");
 }
 
 function ensureCircleCenter(img) {
@@ -46,7 +56,7 @@ function clampCircleInFrame(img) {
 
 function drawCalibrationCircle() {
   const { img, canvas } = getCalibrationElements();
-  if (!img || !canvas) return;
+  if (!img || !canvas || !calibrationPhotoReady) return;
 
   const { width, height } = syncOverlayCanvas(img, canvas);
   if (!width || !height) return;
@@ -93,12 +103,34 @@ function calibrationLoop() {
   rafId = requestAnimationFrame(calibrationLoop);
 }
 
+async function captureCalibrationPhoto() {
+  const { img } = getCalibrationElements();
+  calibrationPhotoReady = false;
+  setCalibrationLoading(true);
+  try {
+    const res = await fetch(`${API_BASE}/api/calibration/capture`, { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || "Fotoğraf çekilemedi");
+    }
+    circleCenterX = null;
+    circleCenterY = null;
+    if (img) img.src = `data:image/jpeg;base64,${data.photo_base64}`;
+    calibrationPhotoReady = true;
+  } catch (err) {
+    showToast(err.message || "Fotoğraf çekilemedi");
+  } finally {
+    setCalibrationLoading(false);
+  }
+}
+
 function openCalibrationScreen() {
   circleDiameterPx = state.uiCircleDiameterPx;
   circleStepPx = state.uiCircleStepPx;
   circleMoveStepPx = state.uiCircleMoveStepPx || 5;
   circleCenterX = null;
   circleCenterY = null;
+  calibrationPhotoReady = false;
   updateDiameterReadout();
 
   const input = document.getElementById("cal-real-value");
@@ -112,7 +144,6 @@ function openCalibrationScreen() {
   showScreen("calibration-screen");
 
   const { img, canvas } = getCalibrationElements();
-  bindCameraStream(img);
   detachOverlayResize?.();
   detachOverlayResize = attachOverlayResize(img, canvas, () => {
     drawCalibrationCircle();
@@ -120,6 +151,8 @@ function openCalibrationScreen() {
 
   if (rafId) cancelAnimationFrame(rafId);
   rafId = requestAnimationFrame(calibrationLoop);
+
+  captureCalibrationPhoto();
 }
 
 function closeCalibrationScreen() {
@@ -136,6 +169,11 @@ async function confirmCalibration() {
   const errorEl = document.getElementById("cal-error");
   const input = document.getElementById("cal-real-value");
   const unit = document.getElementById("cal-unit")?.value || "mm";
+
+  if (!calibrationPhotoReady) {
+    showToast("Önce kalibrasyon fotoğrafının çekilmesini bekleyin");
+    return;
+  }
 
   const realValue = parseRealValue(input?.value, state.referenceRealDiameterMm);
   if (realValue == null) {
@@ -180,6 +218,9 @@ async function confirmCalibration() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  document.getElementById("cal-recapture")?.addEventListener("click", () => {
+    captureCalibrationPhoto();
+  });
   document.getElementById("cal-diameter-up")?.addEventListener("click", () => {
     circleDiameterPx += circleStepPx;
     updateDiameterReadout();

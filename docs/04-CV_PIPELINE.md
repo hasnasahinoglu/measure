@@ -66,19 +66,29 @@ Kullanıcı `cm` veya `inç` seçtiyse, `pixels_per_mm` referans alınarak birim
 value_in_unit = value_in_mm / mm_per_unit[unit]
 ```
 
-## 6. Foto Modu — Çoklu Frame Ortalama Stratejisi
+## 6. Burst Ölçüm — Vizör + Çoklu Çekim Medyan Stratejisi
 
-N = `settings.photo_mode.average_frame_count` (UI) veya yoksa `cv_pipeline.photo_mode_frame_count`.
-Frame aralığı: `photo_mode_capture_interval_ms`. Birleştirme: `photo_mode_aggregation` (`median` varsayılan | `mean`).
+> **Mimari:** "Canlı Mod / Foto Mod" ayrımı kaldırılmıştır (bkz. `02-ARCHITECTURE.md`).
+> Canlı akış (vizör) sadece görüntüdür, CV içermez. Ölçüm SADECE kullanıcı
+> "Ölç" butonuna bastığında, `POST /api/measure` ile tetiklenen bir **burst
+> (çoklu kare) yakalama** işlemidir.
 
-1. Ardışık N frame, aralıklarla yakalanır; her biri üzerinde §1–4 pipeline'ı çalıştırılır.
-2. Geçerli ölçüm sayısı < `photo_mode_min_valid_frames` ise hata (`INSUFFICIENT_VALID_FRAMES`).
-3. `photo_mode_outlier_reject_ratio > 0` ise primary metric (çap/uzunluk px) medyanına göre aykırı frame'ler elenir.
-4. Kalan frame'lerde her ölçüm `id`'si için mean veya median birleştirilir; `stddev_by_id` response'a eklenir.
-5. Overlay için birleşik değere en yakın sonucu üreten temsilci frame seçilir; kullanıcıya bu JPEG gösterilir.
+N = `measurement.burst_frame_count` (varsayılan `3`).
+Frame aralığı: `measurement.burst_capture_interval_ms`. Minimum geçerli kare: `measurement.burst_min_valid_frames`.
 
-> Piksel bazında görüntü ortalaması bilinçli olarak kullanılmaz (kontur kenarı bulanıklaşması).
+1. **Burst Capture:** Kamera okuma thread'inin buffer'ından art arda N adet **ham/tam çözünürlük** (ör. 4K) kare yakalanır (`camera_service.capture_burst`). Kareler arası küçük bekleme (`burst_capture_interval_ms`), aynı karenin tekrar okunmasını önler.
+2. **Bağımsız İşleme:** Yakalanan her kare, §1–4'teki pipeline'dan **birbirinden bağımsız** olarak geçirilir (aynı `cv_pipeline.process_frame` fonksiyonu, N kez ayrı ayrı çağrılır). Nesne bulunamayan kareler (`NoObjectDetectedError`) atlanır.
+3. Geçerli (nesne bulunmuş) kare sayısı < `burst_min_valid_frames` ise hata (`INSUFFICIENT_VALID_FRAMES`).
+4. **Outlier Rejection (Medyan):** Kalan geçerli karelerde her ölçüm `id`'si için **medyan** alınır (`app/services/burst_measure.py`). Ayrı bir "aykırı değer eleme" adımına gerek yoktur — medyanın istatistiksel özelliği, ışık parlaması/gürültü yüzünden sapan tek bir kareyi otomatik olarak göz ardı eder. `stddev_by_id`, kare başına tutarlılığı göstermek için response'a eklenir (kalite göstergesi, eleme kriteri değil).
+5. **Final Çizimi:** Medyan sonuca **en yakın** ölçümü üreten kare "temsilci kare" seçilir; medyan ölçümler bu karenin üzerine çizilir (`cv_pipeline.annotate_measurements`) ve tek bir 4K JPEG olarak `photo_base64` alanında döndürülür (`POST /api/measure`, bkz. `03-API_SPEC.md` §4).
+
+> Piksel bazında görüntü ortalaması bilinçli olarak kullanılmaz (kontur kenarı bulanıklaşması); medyan, **ölçüm sonuçları** üzerinde alınır, görüntüler üzerinde değil.
+
+### 6.1 Kalibrasyon da aynı mantığı izler
+
+`pixels_per_mm`, canlı vizör üzerinden **değil**, `POST /api/calibration/capture` ile alınan tek bir ham/tam çözünürlük fotoğraf üzerinde hesaplanır (bkz. §5). Böylece kalibrasyon oranı, burst ölçümün çalıştığı çözünürlük uzayıyla birebir tutarlıdır; vizör düşük çözünürlüklü olduğu için doğrudan ondan kalibrasyon yapılması ölçüm hatasına yol açar.
 
 ## 7. Performans Notları
-- Pipeline, her frame'de çalıştırılmak yerine (canlı modda) saniyede sabit bir aralıkla (ör. 5-10 Hz) tetiklenebilir; bu, `camera_service.py`'deki okuma hızından bağımsız, `cv_pipeline.py` çağrı sıklığını sınırlayan bir zamanlayıcıyla yönetilir.
+- Vizör akışı (`GET /api/camera/stream`) hiçbir CV işlemi içermez; sadece ham frame'in `cv2.resize` ile düşürülüp JPEG'e sıkıştırılmasıdır — bu nedenle yavaş donanımda bile akıcı çalışır.
+- CV pipeline'ı yalnızca burst ölçüm sırasında, kısa bir sürede (N kare) çalışır; sürekli/periyodik bir tetikleyiciye (`pipeline_hz` gibi) ihtiyaç yoktur — bu kavram mimari basitleştirmeyle kaldırılmıştır.
 - `approxPolyDP` epsilon oranı (`approx_epsilon_ratio`), `circularity_threshold` ve diğer CV eşikleri gerçek kamera/zemin/ışık koşullarında kalibre edilir; tamamı `config.json` → `cv_pipeline` bölümünde tutulur ve `cv_pipeline.py` tarafından oradan okunur (magic number / hardcode yok — bkz. `AGENTS.md` Konfigürasyon Kuralı).

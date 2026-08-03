@@ -41,24 +41,6 @@
             <option value="inç">inç</option>
           </select>
         </label>
-        <fieldset class="settings-fieldset">
-          <legend>Gösterim Modu</legend>
-          <label><input type="radio" name="display_mode" data-path="settings.display_mode" value="live" /> Canlı</label>
-          <label><input type="radio" name="display_mode" data-path="settings.display_mode" value="photo" /> Foto</label>
-        </fieldset>
-        <div id="settings-photo-fields" class="settings-photo-fields">
-          <label class="settings-field"><span>Ortalama Frame Sayısı (UI)</span>
-            <input type="number" data-path="settings.photo_mode.average_frame_count" min="1" />
-          </label>
-          <fieldset class="settings-fieldset">
-            <legend>Sonuç Gösterim</legend>
-            <label><input type="radio" name="result_display" data-path="settings.photo_mode.result_display" value="duration" /> Süreli</label>
-            <label class="settings-field"><span>Süre (sn)</span>
-              <input type="number" data-path="settings.photo_mode.result_display_seconds" min="1" />
-            </label>
-            <label><input type="radio" name="result_display" data-path="settings.photo_mode.result_display" value="until_esc" /> ESC'e kadar</label>
-          </fieldset>
-        </div>
       </details>
 
       <details class="settings-section">
@@ -74,12 +56,16 @@
             <option value="v4l2">v4l2</option>
           </select>
         </label>
-        <label class="settings-field"><span>Genişlik</span><input type="number" data-path="camera.width" min="160" /></label>
-        <label class="settings-field"><span>Yükseklik</span><input type="number" data-path="camera.height" min="120" /></label>
+        <p class="settings-note">Yakalama (burst ölçüm / kalibrasyon) — ham/tam çözünürlük, ör. 4K.</p>
+        <label class="settings-field"><span>Yakalama genişliği</span><input type="number" data-path="camera.capture_width" min="160" /></label>
+        <label class="settings-field"><span>Yakalama yüksekliği</span><input type="number" data-path="camera.capture_height" min="120" /></label>
         <label class="settings-field"><span>İstenen FPS</span><input type="number" data-path="camera.requested_fps" min="1" step="0.1" /></label>
-        <label class="settings-field"><span>Stream FPS</span><input type="number" data-path="camera.stream_target_fps" min="1" step="0.1" /></label>
-        <label class="settings-field"><span>Stream JPEG kalitesi</span><input type="number" data-path="camera.stream_jpeg_quality" min="1" max="100" /></label>
-        <label class="settings-field"><span>Snapshot JPEG kalitesi</span><input type="number" data-path="camera.snapshot_jpeg_quality" min="1" max="100" /></label>
+        <label class="settings-field"><span>Yakalama JPEG kalitesi</span><input type="number" data-path="camera.capture_jpeg_quality" min="1" max="100" /></label>
+        <p class="settings-note">Vizör — sadece görüntüleme, düşük çözünürlük, CV yok.</p>
+        <label class="settings-field"><span>Vizör genişliği</span><input type="number" data-path="camera.viewfinder_width" min="160" /></label>
+        <label class="settings-field"><span>Vizör yüksekliği</span><input type="number" data-path="camera.viewfinder_height" min="120" /></label>
+        <label class="settings-field"><span>Vizör FPS</span><input type="number" data-path="camera.viewfinder_target_fps" min="1" step="0.1" /></label>
+        <label class="settings-field"><span>Vizör JPEG kalitesi</span><input type="number" data-path="camera.viewfinder_jpeg_quality" min="1" max="100" /></label>
         <p class="settings-note">Kamera alanları kaydedilince servis yeniden bağlanır.</p>
       </details>
 
@@ -95,17 +81,11 @@
       </details>
 
       <details class="settings-section">
-        <summary>Foto Modu (pipeline)</summary>
-        <label class="settings-field"><span>Varsayılan frame sayısı</span><input type="number" data-path="cv_pipeline.photo_mode_frame_count" min="1" /></label>
-        <label class="settings-field"><span>Yakalama aralığı (ms)</span><input type="number" data-path="cv_pipeline.photo_mode_capture_interval_ms" min="0" /></label>
-        <label class="settings-field"><span>Birleştirme</span>
-          <select data-path="cv_pipeline.photo_mode_aggregation">
-            <option value="median">median</option>
-            <option value="mean">mean</option>
-          </select>
-        </label>
-        <label class="settings-field"><span>Outlier oranı (0=kapalı)</span><input type="number" data-path="cv_pipeline.photo_mode_outlier_reject_ratio" min="0" max="1" step="0.01" /></label>
-        <label class="settings-field"><span>Min. geçerli frame</span><input type="number" data-path="cv_pipeline.photo_mode_min_valid_frames" min="1" /></label>
+        <summary>Ölçüm (Burst)</summary>
+        <label class="settings-field"><span>Kare sayısı</span><input type="number" data-path="measurement.burst_frame_count" min="1" max="10" /></label>
+        <label class="settings-field"><span>Yakalama aralığı (ms)</span><input type="number" data-path="measurement.burst_capture_interval_ms" min="0" /></label>
+        <label class="settings-field"><span>Min. geçerli kare</span><input type="number" data-path="measurement.burst_min_valid_frames" min="1" max="10" /></label>
+        <p class="settings-note">"Ölç" butonuna basılınca N kare 4K'da yakalanır, her biri bağımsız ölçülür, medyan alınır (outlier otomatik elenir).</p>
       </details>
 
       <details class="settings-section">
@@ -156,8 +136,6 @@
             <option value="all">all</option>
           </select>
         </label>
-        <label class="settings-field"><span>pipeline_hz</span><input type="number" data-path="cv_pipeline.pipeline_hz" min="0.1" step="0.1" /></label>
-        <label class="settings-field"><span>overlay_smoothing_window</span><input type="number" data-path="cv_pipeline.overlay_smoothing_window" min="1" /></label>
       </details>
 
       <div class="settings-actions">
@@ -171,10 +149,15 @@
   <section id="calibration-screen" class="screen calibration-screen hidden">
     <div class="calibration-layout">
       <div class="video-wrapper">
-        <img id="calibration-stream" alt="Kalibrasyon kamera görüntüsü" />
+        <img id="calibration-stream" alt="Kalibrasyon fotoğrafı (4K)" />
         <canvas id="calibration-canvas"></canvas>
+        <div id="calibration-loading" class="loading-overlay hidden" aria-hidden="true">
+          <div class="spinner" aria-hidden="true"></div>
+          <span>Fotoğraf çekiliyor…</span>
+        </div>
       </div>
       <aside class="calibration-sidebar">
+        <button type="button" id="cal-recapture" class="secondary-button">Yeniden Çek</button>
         <div class="diameter-controls">
           <span class="controls-label">Çap</span>
           <button type="button" id="cal-diameter-up" class="diameter-btn" aria-label="Çapı büyüt">+</button>
@@ -215,17 +198,25 @@
 
   <main id="live-screen" class="screen">
     <div class="video-wrapper">
-      <img id="camera-stream" src="" alt="Kamera görüntüsü" />
-      <canvas id="overlay-canvas"></canvas>
+      <img id="camera-stream" src="" alt="Vizör — kamera önizlemesi" />
       <p id="live-status-hint" class="status-chip hidden" role="status"></p>
       <div id="live-loading" class="loading-overlay hidden" aria-hidden="true">
         <div class="spinner" aria-hidden="true"></div>
-        <span>Yükleniyor…</span>
+        <span id="live-loading-text">Ölçülüyor…</span>
+      </div>
+      <div id="measure-result" class="measure-result hidden">
+        <div class="measure-result-inner">
+          <img id="measure-result-photo" alt="Ölçüm sonucu fotoğrafı" />
+          <aside class="measure-result-panel">
+            <h2>Ölçüm Sonucu</h2>
+            <ul id="measure-result-values" class="measure-result-values"></ul>
+            <p id="measure-result-quality" class="measure-result-quality"></p>
+            <button type="button" id="measure-result-close" class="primary-button">Kapat</button>
+          </aside>
+        </div>
       </div>
     </div>
-    <button id="photo-capture-btn" class="fab-button fab-button-secondary hidden" type="button">
-      Foto Ölç
-    </button>
+    <button id="measure-btn" class="fab-button-measure" type="button">Ölç</button>
     <button id="manual-measure-btn" class="fab-button" type="button">Ölçüm Yap</button>
   </main>
 

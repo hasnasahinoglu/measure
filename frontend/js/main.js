@@ -1,22 +1,19 @@
 /**
  * Kumpas — Genel uygulama state'i, ekran geçişleri, sistem banner.
+ * Mimari: Vizör (canlı, CV yok) + Burst Ölçüm ("Ölç" butonu) — docs/02-ARCHITECTURE.md.
  */
 
 const API_BASE = "http://localhost:8000";
 
 const state = {
   unit: "mm",
-  displayMode: "live",
   isCalibrated: false,
   referenceRealDiameterMm: 26.15,
   uiCircleDiameterPx: 300,
   uiCircleStepPx: 2,
   uiCircleMoveStepPx: 5,
-  photoMode: {
-    average_frame_count: 5,
-    result_display: "duration",
-    result_display_seconds: 5,
-  },
+  /** Son başarılı burst ölçümü — manuel ölçüm ekranında orijin ipucu için. */
+  lastMeasurement: null,
 };
 
 function showToast(message, durationMs = 2500) {
@@ -79,6 +76,7 @@ async function refreshCalibrationStatus() {
     state.uiCircleDiameterPx = data.ui_circle_diameter_px ?? 300;
     state.uiCircleStepPx = data.ui_circle_step_px ?? 2;
     state.uiCircleMoveStepPx = data.ui_circle_move_step_px ?? 5;
+    if (typeof updateMeasureButtonState === "function") updateMeasureButtonState();
   } catch (_) {
     /* backend henüz ayakta olmayabilir */
   }

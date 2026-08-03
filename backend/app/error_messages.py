@@ -27,15 +27,15 @@ NO_OBJECT_DETECTED = (
 )
 
 NO_OBJECT_DETECTED_PHOTO = (
-    "Foto ölçümünde hiç geçerli frame yok — nesne algılanamadı. "
+    "Burst ölçümde hiç geçerli kare yok — nesne algılanamadı. "
     "Nesneyi sabitleyin, aydınlatmayı iyileştirin veya "
     "invert_binary / min_contour_area ayarlarını kontrol edin."
 )
 
 INSUFFICIENT_VALID_FRAMES = (
-    "Yeterli geçerli ölçüm frame'i yok ({valid}/{required}; yakalanan {captured}). "
-    "Nesneyi sabit tutun, ışığı iyileştirin veya Ayarlar'da ortalama frame "
-    "sayısını / photo_mode_min_valid_frames değerini gözden geçirin."
+    "Yeterli geçerli ölçüm karesi yok ({valid}/{required}; yakalanan {captured}). "
+    "Nesneyi sabit tutun, ışığı iyileştirin veya Ayarlar'da "
+    "measurement.burst_min_valid_frames değerini gözden geçirin."
 )
 
 INVALID_UNIT = "Desteklenmeyen birim. Geçerli değerler: mm, cm, inç."

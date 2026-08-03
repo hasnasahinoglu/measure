@@ -15,7 +15,7 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 Alternatif: `python -m app.main` (host/port `config.json` → `server` bölümünden).
 
 Ölçüm pipeline logları INFO seviyesinde terminale yazılır (`app.services.cv_pipeline`,
-`app.services.photo_mode`, `app.routers.measurement`).
+`app.services.burst_measure`, `app.routers.measurement`).
 
 ## Frontend
 
@@ -38,9 +38,9 @@ Backend ayaktayken:
 curl http://localhost:8000/api/diagnostics
 ```
 
-veya tarayıcıda aynı URL. Tek JSON'da kamera, kalibrasyon, pipeline/photo/manual
-özeti ve aktif WS bağlantı sayısı döner. Detaylı şema: `docs/03-API_SPEC.md` →
-`GET /api/diagnostics`.
+veya tarayıcıda aynı URL. Tek JSON'da kamera (capture/viewfinder çözünürlük),
+kalibrasyon, pipeline/measurement(burst)/manual özeti döner. Detaylı şema:
+`docs/03-API_SPEC.md` → `GET /api/diagnostics`.
 
 Hızlı sağlık: `GET /api/health` (`camera_available` alanı).
 
@@ -51,9 +51,8 @@ Hızlı sağlık: `GET /api/health` (`camera_available` alanı).
 | Kullanılan eşikler (`invert_binary`, `circularity_threshold`, …) | `app.services.cv_pipeline` → `cv_pipeline config:` |
 | Kontur eleme (min_area / max_area / border) | `cv_pipeline contours:` |
 | Ölçüm sonucu / neden yok | `cv_pipeline result:` |
-| Foto N-frame birleştirme | `app.services.photo_mode` → `photo_mode` |
-| Foto/manuel istek girişi | `app.routers.measurement` → `measurement.photo` / `.manual` |
-| WS istemci sayısı değişimi | `ws/measurements: client connected/disconnected` |
+| Burst medyan birleştirme | `app.services.burst_measure` → `burst_measure combine:` / `burst_measure result:` |
+| Ölç/manuel istek girişi | `app.routers.measurement` → `measurement.measure` / `.manual` |
 
 Algılama sorunu: önce `/api/diagnostics`, sonra terminalde `rejected_*` ve
 `invert_binary` satırlarına bakın; görsel doğrulama için

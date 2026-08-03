@@ -28,14 +28,22 @@ def test_get_settings_returns_all_sections(client):
     res = client.get("/api/settings")
     assert res.status_code == 200
     data = res.json()
-    for key in ("server", "camera", "calibration", "cv_pipeline", "manual_measure", "settings"):
+    for key in (
+        "server",
+        "camera",
+        "calibration",
+        "cv_pipeline",
+        "measurement",
+        "manual_measure",
+        "settings",
+    ):
         assert key in data
 
 
 def test_put_settings_happy_path(client):
     res = client.put(
         "/api/settings",
-        json={"settings": {"unit": "cm", "display_mode": "live"}},
+        json={"settings": {"unit": "cm"}},
     )
     assert res.status_code == 200
     body = res.json()

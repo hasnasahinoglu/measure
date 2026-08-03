@@ -19,7 +19,15 @@ from app.services.camera_service import camera_service
 
 _CALIBRATION_READONLY = frozenset({"pixels_per_mm", "last_calibrated_at"})
 _TOP_LEVEL = frozenset(
-    {"server", "camera", "calibration", "cv_pipeline", "manual_measure", "settings"}
+    {
+        "server",
+        "camera",
+        "calibration",
+        "cv_pipeline",
+        "measurement",
+        "manual_measure",
+        "settings",
+    }
 )
 
 
@@ -51,17 +59,9 @@ def _strip_calibration_readonly(cal_patch: dict[str, Any]) -> dict[str, Any]:
 def _normalize_patch(raw: dict[str, Any]) -> dict[str, Any]:
     patch = deepcopy(raw)
 
-    # Eski düz şema → settings
-    flat_keys = {"unit", "display_mode", "photo_mode"}
-    if flat_keys & set(patch.keys()) and "settings" not in patch:
-        settings_patch: dict[str, Any] = {}
-        if "unit" in patch:
-            settings_patch["unit"] = patch.pop("unit")
-        if "display_mode" in patch:
-            settings_patch["display_mode"] = patch.pop("display_mode")
-        if "photo_mode" in patch:
-            settings_patch["photo_mode"] = patch.pop("photo_mode")
-        patch["settings"] = settings_patch
+    # Eski düz şema → settings (geriye uyumluluk: sadece "unit")
+    if "unit" in patch and "settings" not in patch:
+        patch["settings"] = {"unit": patch.pop("unit")}
 
     unknown = set(patch.keys()) - _TOP_LEVEL
     if unknown:

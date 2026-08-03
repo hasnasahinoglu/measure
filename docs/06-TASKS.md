@@ -28,15 +28,15 @@
 - [~] Birim çevrimi entegrasyonu (§5). — kodlandı; gerçek donanım doğrulaması bekliyor
 - [~] Pipeline için bağımsız birim testleri (statik test görüntüleriyle) — çember, dikdörtgen, rondela. — kodlandı; gerçek donanım doğrulaması bekliyor
 
-## Milestone 4 — Canlı Ölçüm Overlay
-- [~] `WS /ws/measurements`: canlı modda pipeline sonuçlarını periyodik yayınlama (`03-API_SPEC.md` §4, `04-CV_PIPELINE.md` §7). — kodlandı; gerçek donanım doğrulaması bekliyor
-- [~] Frontend: `frontend/js/live.js` — video üstü canvas overlay çizimi, çember/çizgi + etiket render (`05-UI_SPEC.md` §4). — kodlandı; gerçek donanım doğrulaması bekliyor
-- [~] `NO_OBJECT_DETECTED` ve `CALIBRATION_NOT_SET` durumlarının arayüzde ele alınması. — kodlandı; gerçek donanım doğrulaması bekliyor
+## Milestone 4 — Canlı Ölçüm Overlay (SÜPRÜLDÜ → bkz. Milestone 10)
+- [x] ~~`WS /ws/measurements`: canlı modda pipeline sonuçlarını periyodik yayınlama~~ — **kaldırıldı**, Milestone 10'da "Vizör + Burst Ölçüm" mimarisiyle değiştirildi (`02-ARCHITECTURE.md`).
+- [x] ~~Frontend: `frontend/js/live.js` — video üstü canvas overlay çizimi~~ — **kaldırıldı**; vizör artık overlay içermiyor, ölçüm sonucu ayrı bir panelde gösteriliyor.
+- [x] ~~`NO_OBJECT_DETECTED` ve `CALIBRATION_NOT_SET` durumlarının arayüzde ele alınması~~ — burst ölçüm hata akışına taşındı (Milestone 10).
 
-## Milestone 5 — Foto Modu
-- [~] `POST /api/measurement/photo`: N-frame toplama + medyan/mean + outlier (`04-CV_PIPELINE.md` §6). — kodlandı; gerçek donanım doğrulaması bekliyor
-- [~] Ayarlar paneline foto modu alanlarının bağlanması (`05-UI_SPEC.md` §2). — kodlandı; gerçek donanım doğrulaması bekliyor
-- [~] Frontend: foto sonucunun süreli/ESC'e kadar gösterimi mantığı. — kodlandı; gerçek donanım doğrulaması bekliyor
+## Milestone 5 — Foto Modu (SÜPRÜLDÜ → bkz. Milestone 10)
+- [x] ~~`POST /api/measurement/photo`: N-frame toplama + medyan/mean + outlier~~ — **kaldırıldı**, yerine `POST /api/measure` (sabit medyan, burst) geldi.
+- [x] ~~Ayarlar paneline foto modu alanlarının bağlanması~~ — yerine `measurement` (burst) ayarları geldi.
+- [x] ~~Frontend: foto sonucunun süreli/ESC'e kadar gösterimi mantığı~~ — kaldırıldı; sonuç artık her zaman kullanıcı "Kapat" deyene kadar ekranda kalır.
 
 ## Milestone 6 — Manuel Ölçüm Ekranı
 - [~] "Ölçüm Yap" butonu ve ekranı (`05-UI_SPEC.md` §5). — kodlandı; gerçek donanım doğrulaması bekliyor
@@ -65,3 +65,30 @@
 > M9 altyapı: `GET /api/diagnostics`, pipeline/photo/measurement INFO logları,
 > net hata mesajları, `docs/07-TEST_GUIDE.md`. Test adımları:
 > `docs/kumpas-m9-kullanici-rehberi.md`.
+
+## Milestone 10 — Mimari Sadeleşme: "Vizör + Burst Ölçüm"
+
+> Gerekçe: Yavaş donanımda 4K çözünürlükte gerçek zamanlı (canlı) CV pipeline'ı
+> çalıştırmak sistemi zorluyordu. "Canlı Mod / Foto Mod" ayrımı tamamen
+> kaldırıldı; yerine endüstriyel kalite kontrol cihazlarındaki "Vizör + Burst
+> (çoklu çekim) Ölçüm" mimarisi getirildi. Detaylar: `02-ARCHITECTURE.md`,
+> `04-CV_PIPELINE.md` §6.
+
+- [x] Backend: `camera_service.py` ikili çözünürlük modeline geçirildi — sürekli ham/4K okuma (`capture_width/height`) + vizör için resize-only düşük çözünürlük yayını (`viewfinder_width/height`, CV yok).
+- [x] Backend: `config.json` sadeleştirildi — `settings.display_mode`, `settings.photo_mode`, `cv_pipeline.pipeline_hz`, `cv_pipeline.overlay_smoothing_window`, `cv_pipeline.photo_mode_*` kaldırıldı; yeni `measurement` bölümü eklendi (`burst_frame_count`, `burst_capture_interval_ms`, `burst_min_valid_frames`).
+- [x] Backend: `POST /api/measure` eklendi — 3x (varsayılan) 4K burst yakalama, her kare bağımsız `cv_pipeline` işlemesi, id bazlı medyan (`app/services/burst_measure.py`), medyana en yakın karenin annotated fotoğrafı.
+- [x] Backend: `WS /ws/measurements` ve `POST /api/measurement/photo` kaldırıldı; `MeasurementSmoother` ve `photo_mode.py` silindi.
+- [x] Backend: `POST /api/calibration/capture` eklendi — kalibrasyon artık canlı vizör yerine yakalanan ham/4K bir fotoğraf üzerinden yapılıyor (aynı çözünürlük uzayı → `pixels_per_mm` tutarlılığı).
+- [x] Backend: `GET /api/diagnostics` yeni şemaya (capture/viewfinder resolution, `measurement` bölümü) güncellendi; `websocket` alanı kaldırıldı.
+- [x] Frontend: `live.js` yeniden yazıldı — sürekli overlay/WS mantığı kaldırıldı; "Ölç" butonu `POST /api/measure` tetikler, sonuç `#measure-result` panelinde (foto + değer listesi + "Kapat") kullanıcı kapatana kadar gösterilir.
+- [x] Frontend: `calibration.js` yeniden yazıldı — çember artık canlı stream yerine `POST /api/calibration/capture` ile alınan statik foto üzerinde çizilir; "Yeniden Çek" butonu eklendi.
+- [x] Frontend: Ayarlar paneli — Gösterim Modu / Foto Modu alanları kaldırıldı, kamera alanları capture/viewfinder olarak ikiye ayrıldı, yeni "Ölçüm (Burst)" bölümü eklendi.
+- [x] Frontend: `manual.js` — sürekli canlı tespit referansı yerine son "Ölç" sonucunu (`state.lastMeasurement`) kullanacak şekilde güncellendi.
+- [x] Dokümanlar güncellendi: `01-PRD.md`, `02-ARCHITECTURE.md`, `03-API_SPEC.md`, `04-CV_PIPELINE.md`, `05-UI_SPEC.md`.
+- [x] Backend testleri güncellendi (`test_burst_measure.py` yeni, `test_photo_mode.py` silindi, `test_diagnostics_api.py`/`test_settings_api.py`/`test_cv_pipeline.py` yeni şemaya uyarlandı) — `pytest` tamamı geçiyor.
+
+> **Not:** Mevcut `config.json`'daki eski kalibrasyon oranı (1920×1080 vizör
+> çözünürlüğünde hesaplanmıştı) yeni mimaride **geçersizdir** çünkü ölçüm artık
+> 4K ham çözünürlükte yapılıyor — `pixels_per_mm` sıfırlandı, kullanıcının
+> gerçek donanımda **yeniden kalibrasyon** yapması gerekiyor (Milestone 9 uçtan
+> uca doğrulama adımlarıyla birlikte).

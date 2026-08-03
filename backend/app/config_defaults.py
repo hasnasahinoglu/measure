@@ -1,4 +1,7 @@
-"""config.json varsayılanları — Ayarlar paneli sıfırlama + validasyon referansı."""
+"""config.json varsayılanları — Ayarlar paneli sıfırlama + validasyon referansı.
+
+Mimari (docs/02-ARCHITECTURE.md): Vizör + Burst Ölçüm. Canlı/Foto modu ayrımı yok.
+"""
 
 from __future__ import annotations
 
@@ -14,12 +17,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "camera": {
         "device_index": 0,
         "capture_backend": "auto",
-        "width": 1920,
-        "height": 1080,
-        "requested_fps": 30,
-        "stream_target_fps": 20,
-        "stream_jpeg_quality": 80,
-        "snapshot_jpeg_quality": 95,
+        "capture_width": 3840,
+        "capture_height": 2160,
+        "requested_fps": 15,
+        "viewfinder_width": 1920,
+        "viewfinder_height": 1080,
+        "viewfinder_target_fps": 20,
+        "viewfinder_jpeg_quality": 80,
+        "capture_jpeg_quality": 95,
     },
     "calibration": {
         "pixels_per_mm": None,
@@ -52,13 +57,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "exclude_border_contours": True,
         "border_margin_px": 5,
         "object_selection": "largest",
-        "pipeline_hz": 8,
-        "overlay_smoothing_window": 3,
-        "photo_mode_frame_count": 10,
-        "photo_mode_capture_interval_ms": 50,
-        "photo_mode_aggregation": "median",
-        "photo_mode_outlier_reject_ratio": 0,
-        "photo_mode_min_valid_frames": 5,
+    },
+    "measurement": {
+        "burst_frame_count": 3,
+        "burst_capture_interval_ms": 80,
+        "burst_min_valid_frames": 2,
     },
     "manual_measure": {
         "snap_origin_tolerance_px": 10,
@@ -67,12 +70,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "settings": {
         "unit": "mm",
-        "display_mode": "live",
-        "photo_mode": {
-            "average_frame_count": 5,
-            "result_display": "duration",
-            "result_display_seconds": 5,
-        },
     },
 }
 
