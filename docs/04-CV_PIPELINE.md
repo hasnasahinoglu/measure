@@ -88,7 +88,28 @@ Frame aralığı: `measurement.burst_capture_interval_ms`. Minimum geçerli kare
 
 `pixels_per_mm`, canlı vizör üzerinden **değil**, `POST /api/calibration/capture` ile alınan tek bir ham/tam çözünürlük fotoğraf üzerinde hesaplanır (bkz. §5). Böylece kalibrasyon oranı, burst ölçümün çalıştığı çözünürlük uzayıyla birebir tutarlıdır; vizör düşük çözünürlüklü olduğu için doğrudan ondan kalibrasyon yapılması ölçüm hatasına yol açar.
 
+**Neden `pixels_per_mm` reçeteye özeldir (tek/global değil):** Endüstriyel kameralarda optik perspektif (paraksiyel) hatası vardır — kalın bir parça (ör. 5 cm) ile ince bir parça (ör. 1 mm) kameraya farklı çalışma mesafesinde durur, dolayısıyla aynı fiziksel büyüklük farklı piksel sayısına karşılık gelir. Bu nedenle `pixels_per_mm`, tek bir global `config.json` değeri olarak tutulmaz; her **Reçete** (`recipes.json` kaydı) kendi `pixels_per_mm` + `reference_object` + `reference_real_diameter_mm` üçlüsünü taşır (§8). Reçete değiştirildiğinde operatörden yeniden kalibrasyon **istenmez** — aktivasyon anında bu üçlü doğrudan canlı `config.json`'a yazılır (`calibration_service.apply_recipe_calibration`).
+
 ## 7. Performans Notları
 - Vizör akışı (`GET /api/camera/stream`) hiçbir CV işlemi içermez; sadece ham frame'in `cv2.resize` ile düşürülüp JPEG'e sıkıştırılmasıdır — bu nedenle yavaş donanımda bile akıcı çalışır.
 - CV pipeline'ı yalnızca burst ölçüm sırasında, kısa bir sürede (N kare) çalışır; sürekli/periyodik bir tetikleyiciye (`pipeline_hz` gibi) ihtiyaç yoktur — bu kavram mimari basitleştirmeyle kaldırılmıştır.
 - `approxPolyDP` epsilon oranı (`approx_epsilon_ratio`), `circularity_threshold` ve diğer CV eşikleri gerçek kamera/zemin/ışık koşullarında kalibre edilir; tamamı `config.json` → `cv_pipeline` bölümünde tutulur ve `cv_pipeline.py` tarafından oradan okunur (magic number / hardcode yok — bkz. `AGENTS.md` Konfigürasyon Kuralı).
+
+## 8. Akıllı Etiket Yerleşimi (Overlap-Free Labeling)
+
+`annotate_measurements` (bkz. `app/services/cv_pipeline.py`), ölçüm çizgilerini/çemberlerini çizdikten sonra her ölçüm için sayısal etiketi (`D 42.3mm`, `L 12.6mm`) doğrudan 4K fotoğrafın üzerine, ilgili çizginin/çemberin **yanına** basar (yalnızca yan paneldeki HTML listesine değil). Hershey fontları Türkçe karakterleri (ç, Ø, °) doğru basmadığından fotoğraf-üstü etiketler **ASCII-güvenli** kısaltma kullanır (`D` = çap/diameter, `L` = uzunluk/length, birim `in`/`cm`/`mm`); yan paneldeki HTML listesi Unicode gösterime devam eder.
+
+**Çakışma önleme algoritması** (`plan_label_placements`):
+1. Her ölçüm için bir **anchor** noktası belirlenir (çemberde üst kenar, çizgide orta nokta) ve etiket metninin piksel cinsinden bounding-box boyutu `cv2.getTextSize` ile hesaplanır.
+2. Ölçümler deterministik sırayla (id'ye göre) işlenir; her biri için anchor etrafında halka halka genişleyen aday konumlar (`_candidate_offsets`) denenir.
+3. Her adayın önceden yerleştirilmiş etiket kutularıyla **çakışma alanı** (`_overlap_area`) hesaplanır; çakışması sıfır olan ilk aday seçilir. Hiçbiri tamamen boşsa (çok kalabalık sahne), en az çakışan aday kullanılır — algoritma her zaman sonlanır.
+4. Etiket anchor'dan belirli bir eşikten daha uzağa kaydırıldıysa, hangi ölçüme ait olduğunu göstermek için ince bir "leader" çizgisi çizilir.
+5. Aynı girdi (aynı ölçüm listesi + aynı görüntü boyutu) her zaman aynı yerleşimi üretir — konumlandırma rastgele değildir, tekrarlanabilirlik test edilebilirliği sağlar.
+
+## 9. Reçete / Pipeline Şelale (Waterfall Debug)
+
+"Reçete / Pipeline" sayfasındaki sağ kolon (§8, `05-UI_SPEC.md`), `build_waterfall` fonksiyonunun ürettiği adım-adım görüntüleri gösterir. Bu fonksiyon, §1 Ön İşleme'nin granüler adım fonksiyonlarını (`to_grayscale`, `apply_clahe`, `apply_blur`, `apply_threshold`, `apply_canny_overlay`, `apply_invert`, `apply_morphology`) ve §2 kontur tespitini **sırayla, birbirinden ayrık adımlar olarak** çalıştırır — gerçek ölçüm (`process_frame_debug`) ile TAM AYNI fonksiyonları kullanır, davranış sapması olmaz.
+
+Her adım için: adım adı (Türkçe, sıra numaralı — ör. `"2. Esikleme - Otsu"`), yürütme süresi (`time_ms`, `time.perf_counter` ile ölçülür) ve o adımın çıktısı (BGR görüntü) kaydedilir. Koşullu adımlar (CLAHE, Canny, ters çevirme) yalnızca ilgili ayar `cfg`'de açıksa listeye eklenir — böylece operatör kapalı bir adımın "boş" karesini görmez. Kontur bulunamazsa istisna FIRLATILMAZ; o ana kadar üretilen adımlar `detected: false` ile döndürülür (operatör tuning sırasında pipeline'ın **nerede** tıkandığını görebilsin).
+
+`POST /api/debug-pipeline` router'ı (`app/routers/pipeline_debug.py`), bu adımların görüntülerini `pipeline_debug.preview_width_px`'e küçültüp `pipeline_debug.preview_jpeg_quality` ile JPEG/base64'e çevirir — ağ trafiğini ve tarayıcıyı korumak için (bkz. `03-API_SPEC.md` §7). Asıl CV işleme her zaman girdi karesinin orijinal (4K) çözünürlüğünde yapılır; sadece dönen önizleme küçültülür, ölçüm doğruluğu debug modunda da bozulmaz.

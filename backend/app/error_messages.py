@@ -4,26 +4,34 @@ Kodlar docs/03-API_SPEC.md §5 ile aynı kalır; sadece message metinleri.
 """
 
 CALIBRATION_NOT_SET = (
-    "Kalibrasyon yapılmamış. Önce Ayarlar → Referans Ayarla ekranına gidin "
-    "ve referans nesneyi (ör. 1 TL) ile kalibre edin."
+    "Kalibrasyon yapılmamış. Üstteki Kalibrasyon (Referans Ayarla) "
+    "sekmesinden referans nesneyi kalibre edin veya navbardan uygun "
+    "bir Reçete seçin."
 )
 
 CAMERA_NOT_AVAILABLE = (
-    "Kamera bağlantısı yok. USB/CSI kablosunu ve Ayarlar → Kamera "
-    "(device_index / capture_backend) ayarını kontrol edin; gerekirse "
-    "kamerayı yeniden bağlayıp ayarları kaydedin."
+    "Kamera bağlantısı yok. USB/CSI kablosunu kontrol edin; sorun sürerse "
+    "device_index / capture_backend ayarlarını (config.json) bir "
+    "teknisyene kontrol ettirin."
 )
 
 CAMERA_FRAME_UNAVAILABLE = (
     "Kamera karesi alınamadı. Bağlantı kopmuş olabilir; birkaç saniye bekleyip "
-    "yeniden deneyin veya Ayarlar → Kamera cihazını doğrulayın."
+    "yeniden deneyin veya kamera bağlantısını doğrulayın."
 )
 
 NO_OBJECT_DETECTED = (
     "Ölçülecek nesne bulunamadı. Nesneyi kadraja ortalayın; hâlâ yoksa "
-    "aydınlatmayı kontrol edin veya Ayarlar → CV Pipeline içinde "
+    "aydınlatmayı kontrol edin veya üstteki Reçete / Pipeline sekmesinde "
     "invert_binary / threshold_method değerlerini deneyin "
     "(ayrıntı için backend loglarına bakın)."
+)
+
+RECIPE_NOT_FOUND = "Reçete bulunamadı: {name}"
+
+RECIPE_ALREADY_EXISTS = (
+    "\"{name}\" adında bir reçete zaten var. Farklı bir isim seçin veya "
+    "\"Kaydet (Üzerine Yaz)\" kullanın."
 )
 
 NO_OBJECT_DETECTED_PHOTO = (

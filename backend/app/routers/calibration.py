@@ -68,6 +68,7 @@ async def calibration_set(body: CalibrationSetRequest):
             pixel_diameter=body.pixel_diameter,
             real_value=body.real_value,
             unit=body.unit,
+            reference_object=body.reference_object,
         )
     except ValueError:
         return JSONResponse(

@@ -36,6 +36,7 @@ def test_get_settings_returns_all_sections(client):
         "measurement",
         "manual_measure",
         "settings",
+        "pipeline_debug",
     ):
         assert key in data
 

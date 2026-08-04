@@ -13,7 +13,15 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config_loader import load_config
-from app.routers import calibration, camera, diagnostics, measurement, settings
+from app.routers import (
+    calibration,
+    camera,
+    diagnostics,
+    measurement,
+    pipeline_debug,
+    recipes,
+    settings,
+)
 from app.services.camera_service import camera_service
 
 # M9: ölçüm/pipeline INFO logları terminalde görünsün
@@ -85,6 +93,18 @@ app.include_router(
     diagnostics.router,
     prefix="/api",
     tags=["diagnostics"],
+    dependencies=[Depends(verify_api_key)],
+)
+app.include_router(
+    recipes.router,
+    prefix="/api/recipes",
+    tags=["recipes"],
+    dependencies=[Depends(verify_api_key)],
+)
+app.include_router(
+    pipeline_debug.router,
+    prefix="/api",
+    tags=["pipeline_debug"],
     dependencies=[Depends(verify_api_key)],
 )
 

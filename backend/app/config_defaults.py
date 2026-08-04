@@ -28,7 +28,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "calibration": {
         "pixels_per_mm": None,
-        "reference_object": "1_try_coin",
+        "reference_object": "1 TL",
         "reference_real_diameter_mm": 26.15,
         "last_calibrated_at": None,
         "ui_circle_diameter_px": 300,
@@ -70,6 +70,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "settings": {
         "unit": "mm",
+    },
+    "pipeline_debug": {
+        "preview_width_px": 1080,
+        "preview_jpeg_quality": 80,
     },
 }
 

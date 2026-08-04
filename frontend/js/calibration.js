@@ -87,7 +87,39 @@ function drawCalibrationCircle() {
 
 function updateDiameterReadout() {
   const el = document.getElementById("cal-diameter-value");
-  if (el) el.textContent = String(Math.round(circleDiameterPx));
+  if (el && document.activeElement !== el) el.value = String(Math.round(circleDiameterPx));
+}
+
+/**
+ * ADIM 2 — Konumlandırma butonlarında long-press: fare basılı tutulduğu sürece
+ * `onTick` sürekli tekrar çağrılır (operatör 50 px için 50 kez tıklamak zorunda
+ * kalmasın). İlk tetikleme anında, ardından kısa bir gecikmeyle tekrarlar.
+ */
+function attachLongPress(el, onTick, { intervalMs = 60, initialDelayMs = 300 } = {}) {
+  if (!el) return;
+  let repeatTimer = null;
+  let delayTimer = null;
+
+  const stop = () => {
+    clearTimeout(delayTimer);
+    clearInterval(repeatTimer);
+    delayTimer = null;
+    repeatTimer = null;
+  };
+
+  const start = (e) => {
+    e.preventDefault();
+    onTick();
+    delayTimer = setTimeout(() => {
+      repeatTimer = setInterval(onTick, intervalMs);
+    }, initialDelayMs);
+  };
+
+  el.addEventListener("pointerdown", start);
+  el.addEventListener("pointerup", stop);
+  el.addEventListener("pointerleave", stop);
+  el.addEventListener("pointercancel", stop);
+  window.addEventListener("blur", stop);
 }
 
 function moveCircle(dx, dy) {
@@ -141,6 +173,9 @@ function openCalibrationScreen() {
   document.getElementById("cal-error")?.classList.add("hidden");
   document.getElementById("cal-unit").value = "mm";
 
+  const nameInput = document.getElementById("cal-reference-name");
+  if (nameInput) nameInput.value = state.referenceObjectName || "";
+
   showScreen("calibration-screen");
 
   const { img, canvas } = getCalibrationElements();
@@ -169,6 +204,7 @@ async function confirmCalibration() {
   const errorEl = document.getElementById("cal-error");
   const input = document.getElementById("cal-real-value");
   const unit = document.getElementById("cal-unit")?.value || "mm";
+  const referenceObject = (document.getElementById("cal-reference-name")?.value || "").trim();
 
   if (!calibrationPhotoReady) {
     showToast("Önce kalibrasyon fotoğrafının çekilmesini bekleyin");
@@ -196,6 +232,7 @@ async function confirmCalibration() {
         pixel_diameter: circleDiameterPx,
         real_value: realValue,
         unit,
+        reference_object: referenceObject || undefined,
       }),
     });
 
@@ -208,6 +245,7 @@ async function confirmCalibration() {
     state.isCalibrated = true;
     showToast("Kalibrasyon kaydedildi.");
     await refreshCalibrationStatus();
+    if (typeof loadSettingsIntoPanel === "function") await loadSettingsIntoPanel();
     closeCalibrationScreen();
   } catch (err) {
     if (errorEl) {
@@ -229,18 +267,20 @@ document.addEventListener("DOMContentLoaded", () => {
     circleDiameterPx = Math.max(circleStepPx, circleDiameterPx - circleStepPx);
     updateDiameterReadout();
   });
-  document.getElementById("cal-move-up")?.addEventListener("click", () => {
-    moveCircle(0, -circleMoveStepPx);
+  // ADIM 2 — çap artık +/- yanında doğrudan klavyeden de yazılabilir.
+  const diameterInput = document.getElementById("cal-diameter-value");
+  diameterInput?.addEventListener("change", (e) => {
+    const v = Number.parseFloat(e.target.value);
+    if (Number.isFinite(v) && v > 0) circleDiameterPx = v;
+    updateDiameterReadout();
   });
-  document.getElementById("cal-move-down")?.addEventListener("click", () => {
-    moveCircle(0, circleMoveStepPx);
-  });
-  document.getElementById("cal-move-left")?.addEventListener("click", () => {
-    moveCircle(-circleMoveStepPx, 0);
-  });
-  document.getElementById("cal-move-right")?.addEventListener("click", () => {
-    moveCircle(circleMoveStepPx, 0);
-  });
+
+  // ADIM 2 — konum butonları: basılı tutarak sürekli hareket (long-press).
+  attachLongPress(document.getElementById("cal-move-up"), () => moveCircle(0, -circleMoveStepPx));
+  attachLongPress(document.getElementById("cal-move-down"), () => moveCircle(0, circleMoveStepPx));
+  attachLongPress(document.getElementById("cal-move-left"), () => moveCircle(-circleMoveStepPx, 0));
+  attachLongPress(document.getElementById("cal-move-right"), () => moveCircle(circleMoveStepPx, 0));
+
   document.getElementById("cal-confirm")?.addEventListener("click", confirmCalibration);
   document.getElementById("cal-cancel")?.addEventListener("click", closeCalibrationScreen);
 

@@ -147,3 +147,97 @@ def test_unit_conversion_cm(ensure_cv_config):
     measurements = cv_pipeline.process_frame(frame, 10.0, "cm")
     outer = next(m for m in measurements if m["id"] == "outer")
     assert abs(outer["diameter_value"] - 2.0) < 0.1
+
+
+def test_label_placements_do_not_overlap():
+    """ADIM 1 — iki çok yakın ölçüm etiketi birbirinin üzerine binmemeli."""
+    measurements = [
+        {
+            "id": "outer",
+            "contour_type": "circle",
+            "center_px": [300.0, 240.0],
+            "diameter_px": 60.0,
+            "diameter_value": 6.0,
+        },
+        {
+            "id": "inner",
+            "contour_type": "circle",
+            "center_px": [310.0, 240.0],
+            "diameter_px": 50.0,
+            "diameter_value": 5.0,
+        },
+        {
+            "id": "edge_top",
+            "contour_type": "line",
+            "from_px": [280.0, 210.0],
+            "to_px": [340.0, 210.0],
+            "length_px": 60.0,
+            "length_value": 6.0,
+        },
+    ]
+    plans = cv_pipeline.plan_label_placements(measurements, "mm", (480, 640))
+    assert len(plans) == 3
+
+    def _overlaps(a, b) -> bool:
+        ax, ay, aw, ah = a
+        bx, by, bw, bh = b
+        return not (ax + aw <= bx or bx + bw <= ax or ay + ah <= by or by + bh <= ay)
+
+    boxes = [p["box"] for p in plans]
+    for i in range(len(boxes)):
+        for j in range(i + 1, len(boxes)):
+            assert not _overlaps(boxes[i], boxes[j])
+
+
+def test_label_text_falls_back_to_px_when_uncalibrated():
+    m = {"id": "outer", "contour_type": "circle", "diameter_px": 123.0, "diameter_value": None}
+    assert cv_pipeline._label_text(m, "mm") == "D 123px"
+
+
+def test_build_waterfall_detected(ensure_cv_config):
+    frame = _blank()
+    cv2.circle(frame, (320, 240), 100, (255, 255, 255), -1)
+    cfg = _default_cv_cfg()
+    result = cv_pipeline.build_waterfall(frame, cfg, pixels_per_mm=10.0, unit="mm")
+    assert result["detected"] is True
+    assert len(result["steps"]) >= 5
+    for step in result["steps"]:
+        assert step["image"].ndim == 3  # her adım _to_bgr ile 3 kanala normalize edilir
+        assert step["time_ms"] >= 0.0
+    outer = next(m for m in result["measurements"] if m["id"] == "outer")
+    assert abs(outer["diameter_value"] - 20.0) < 0.5
+
+
+def test_build_waterfall_uncalibrated_shows_px(ensure_cv_config):
+    frame = _blank()
+    cv2.circle(frame, (320, 240), 100, (255, 255, 255), -1)
+    cfg = _default_cv_cfg()
+    result = cv_pipeline.build_waterfall(frame, cfg, pixels_per_mm=None, unit="mm")
+    assert result["detected"] is True
+    outer = next(m for m in result["measurements"] if m["id"] == "outer")
+    assert outer["diameter_value"] is None
+
+
+def test_build_waterfall_no_object_returns_partial_steps(ensure_cv_config):
+    frame = _blank()
+    cfg = _default_cv_cfg()
+    result = cv_pipeline.build_waterfall(frame, cfg, pixels_per_mm=10.0, unit="mm")
+    assert result["detected"] is False
+    assert result["measurements"] == []
+    assert len(result["steps"]) >= 1
+
+
+def test_annotate_measurements_smoke():
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    measurements = [
+        {
+            "id": "outer",
+            "contour_type": "circle",
+            "center_px": [320.0, 240.0],
+            "diameter_px": 100.0,
+            "diameter_value": 10.0,
+        }
+    ]
+    annotated = cv_pipeline.annotate_measurements(frame, measurements, "mm")
+    assert annotated.shape == frame.shape
+    assert annotated.sum() > 0

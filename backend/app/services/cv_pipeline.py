@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from typing import Any, Optional
 
 import cv2
@@ -40,28 +41,37 @@ def px_to_unit(length_px: float, pixels_per_mm: float, unit: str) -> float:
     return value_mm / MM_PER_UNIT[unit]
 
 
-def preprocess(frame: np.ndarray, cfg: Optional[dict[str, Any]] = None) -> np.ndarray:
-    """docs/04-CV_PIPELINE.md §1 — gri, (opsiyonel CLAHE), blur, eşikleme, morfoloji."""
-    cfg = cfg or _pipeline_config()
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+def to_grayscale(frame: np.ndarray) -> np.ndarray:
+    """docs/04-CV_PIPELINE.md §1.1 — gri tonlama."""
+    return cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
-    if cfg.get("use_clahe"):
-        clip = float(cfg.get("clahe_clip_limit", 2.0))
-        tile = int(cfg.get("clahe_tile_grid", 8))
-        clahe = cv2.createCLAHE(clipLimit=clip, tileGridSize=(tile, tile))
-        gray = clahe.apply(gray)
 
+def apply_clahe(gray: np.ndarray, cfg: dict[str, Any]) -> np.ndarray:
+    """docs/04-CV_PIPELINE.md §1.2 — opsiyonel kontrast eşitleme (speküler parlama)."""
+    if not cfg.get("use_clahe"):
+        return gray
+    clip = float(cfg.get("clahe_clip_limit", 2.0))
+    tile = int(cfg.get("clahe_tile_grid", 8))
+    clahe = cv2.createCLAHE(clipLimit=clip, tileGridSize=(tile, tile))
+    return clahe.apply(gray)
+
+
+def apply_blur(gray: np.ndarray, cfg: dict[str, Any]) -> np.ndarray:
+    """docs/04-CV_PIPELINE.md §1.3 — gürültü azaltma."""
     k = int(cfg["gaussian_blur_ksize"])
     if k % 2 == 0:
         k += 1
-    blurred = cv2.GaussianBlur(gray, (k, k), 0)
+    return cv2.GaussianBlur(gray, (k, k), 0)
 
+
+def apply_threshold(blurred: np.ndarray, cfg: dict[str, Any]) -> np.ndarray:
+    """docs/04-CV_PIPELINE.md §1.4 — Otsu veya Adaptive eşikleme (birbirini dışlar)."""
     method = str(cfg.get("threshold_method", "otsu")).lower()
     if method == "adaptive":
         block = int(cfg["adaptive_block_size"])
         if block % 2 == 0:
             block += 1
-        binary = cv2.adaptiveThreshold(
+        return cv2.adaptiveThreshold(
             blurred,
             255,
             cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
@@ -69,30 +79,60 @@ def preprocess(frame: np.ndarray, cfg: Optional[dict[str, Any]] = None) -> np.nd
             block,
             float(cfg["adaptive_c"]),
         )
-    else:
-        _, binary = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    _, binary = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    return binary
 
-    if cfg.get("use_canny"):
-        edges = cv2.Canny(
-            blurred,
-            float(cfg["canny_low"]),
-            float(cfg["canny_high"]),
-        )
-        binary = cv2.bitwise_or(binary, edges)
 
-    if cfg.get("invert_binary"):
-        binary = cv2.bitwise_not(binary)
+def apply_canny_overlay(
+    blurred: np.ndarray, binary: np.ndarray, cfg: dict[str, Any]
+) -> np.ndarray:
+    """docs/04-CV_PIPELINE.md §1.4 — opsiyonel, eşiklemeye EK kenar tespiti (OR)."""
+    if not cfg.get("use_canny"):
+        return binary
+    edges = cv2.Canny(blurred, float(cfg["canny_low"]), float(cfg["canny_high"]))
+    return cv2.bitwise_or(binary, edges)
 
+
+def apply_invert(binary: np.ndarray, cfg: dict[str, Any]) -> np.ndarray:
+    """Zemin/nesne polaritesini ters çevir."""
+    if not cfg.get("invert_binary"):
+        return binary
+    return cv2.bitwise_not(binary)
+
+
+def apply_morphology(
+    binary: np.ndarray, cfg: dict[str, Any]
+) -> tuple[np.ndarray, np.ndarray]:
+    """docs/04-CV_PIPELINE.md §1.5 — MORPH_CLOSE ardından MORPH_OPEN.
+
+    Dönüş: (close sonrası, open sonrası) — waterfall'da her ikisi de ayrı gösterilir.
+    """
     mk = int(cfg["morph_kernel_size"])
     if mk < 1:
         mk = 1
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (mk, mk))
     close_iters = max(1, int(cfg.get("morph_close_iterations", 1)))
-    binary = cv2.morphologyEx(
-        binary, cv2.MORPH_CLOSE, kernel, iterations=close_iters
-    )
-    binary = cv2.morphologyEx(binary, cv2.MORPH_OPEN, kernel)
-    return binary
+    closed = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel, iterations=close_iters)
+    opened = cv2.morphologyEx(closed, cv2.MORPH_OPEN, kernel)
+    return closed, opened
+
+
+def preprocess(frame: np.ndarray, cfg: Optional[dict[str, Any]] = None) -> np.ndarray:
+    """docs/04-CV_PIPELINE.md §1 — gri, (opsiyonel CLAHE), blur, eşikleme, morfoloji.
+
+    Granüler adım fonksiyonlarının (`to_grayscale`, `apply_blur`, …) sıralı
+    kompozisyonudur — hem gerçek ölçüm hem de Reçete/Pipeline şelale önizlemesi
+    (`build_waterfall`) aynı adımları kullanır, davranış birbirinden sapmaz.
+    """
+    cfg = cfg or _pipeline_config()
+    gray = to_grayscale(frame)
+    gray = apply_clahe(gray, cfg)
+    blurred = apply_blur(gray, cfg)
+    binary = apply_threshold(blurred, cfg)
+    binary = apply_canny_overlay(blurred, binary, cfg)
+    binary = apply_invert(binary, cfg)
+    _, opened = apply_morphology(binary, cfg)
+    return opened
 
 
 def touches_border(
@@ -394,23 +434,193 @@ def _measure_objects(
     return measurements
 
 
+_LABEL_COLOR = (11, 79, 158)  # BGR ~ #0B4F9E
+_LABEL_FONT = cv2.FONT_HERSHEY_SIMPLEX
+_LABEL_FONT_SCALE = 0.6
+_LABEL_FONT_THICKNESS = 2
+_LABEL_PAD_X = 6
+_LABEL_PAD_Y = 5
+# Hershey fontları Türkçe karakterleri (ç, Ø) doğru basmaz — fotoğraf üstü
+# etiketler ASCII-güvenli kısaltma kullanır; yan paneldeki HTML listesi
+# (video_overlay.js / live.js) Unicode gösterime devam eder.
+_UNIT_ASCII = {"mm": "mm", "cm": "cm", "inç": "in"}
+
+
+def _unit_ascii(unit: str) -> str:
+    return _UNIT_ASCII.get(unit, unit)
+
+
+def _label_text(m: dict[str, Any], unit: str) -> str:
+    u = _unit_ascii(unit)
+    if m.get("contour_type") == "circle":
+        value = m.get("diameter_value")
+        if value is None:
+            return f"D {float(m.get('diameter_px', 0)):.0f}px"
+        return f"D {value:g}{u}"
+    value = m.get("length_value")
+    if value is None:
+        return f"L {float(m.get('length_px', 0)):.0f}px"
+    return f"L {value:g}{u}"
+
+
+def _measurement_anchor(m: dict[str, Any]) -> tuple[float, float]:
+    """Etiketin "sahiplendiği" nokta — çemberde üst kenar, çizgide orta nokta."""
+    if m.get("contour_type") == "circle":
+        cx, cy = m["center_px"]
+        r = float(m.get("diameter_px", 0)) / 2.0
+        return (float(cx), float(cy) - r)
+    p1 = np.array(m["from_px"], dtype=np.float64)
+    p2 = np.array(m["to_px"], dtype=np.float64)
+    mid = (p1 + p2) / 2.0
+    return (float(mid[0]), float(mid[1]))
+
+
+def _text_box_size(text: str) -> tuple[float, float]:
+    (tw, th), baseline = cv2.getTextSize(
+        text, _LABEL_FONT, _LABEL_FONT_SCALE, _LABEL_FONT_THICKNESS
+    )
+    return float(tw + _LABEL_PAD_X * 2), float(th + baseline + _LABEL_PAD_Y * 2)
+
+
+def _overlap_area(
+    a: tuple[float, float, float, float], b: tuple[float, float, float, float]
+) -> float:
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    ix = max(0.0, min(ax + aw, bx + bw) - max(ax, bx))
+    iy = max(0.0, min(ay + ah, by + bh) - max(ay, by))
+    return ix * iy
+
+
+def _candidate_offsets(is_circle: bool, base_step: float) -> list[tuple[float, float]]:
+    """Aday (dx, dy) ofsetleri — yakından uzağa, doğal yönler önce denenir."""
+    if is_circle:
+        # Çemberde önce dışa/yukarı, sonra 8 yönlü artan yarıçap taraması.
+        directions = [
+            (0, -1), (1, -1), (-1, -1), (1, 0), (-1, 0), (1, 1), (-1, 1), (0, 1),
+        ]
+    else:
+        # Çizgide önce dikey (üst/alt) — çizginin üstünde/altında okunması en doğal.
+        directions = [
+            (0, -1), (0, 1), (1, -1), (-1, -1), (1, 1), (-1, 1), (1, 0), (-1, 0),
+        ]
+    offsets: list[tuple[float, float]] = []
+    for ring in range(1, 7):
+        radius = base_step * ring
+        offsets.extend((dx * radius, dy * radius) for dx, dy in directions)
+    return offsets
+
+
+def plan_label_placements(
+    measurements: list[dict[str, Any]], unit: str, frame_shape: tuple[int, int]
+) -> list[dict[str, Any]]:
+    """ADIM 1 — akıllı etiket yerleşimi.
+
+    Her ölçüm için metin kutusunun (bounding box) boyutunu hesaplar; anchor
+    noktası etrafında halka biçiminde adaylar dener ve önceden yerleştirilmiş
+    kutularla ÇAKIŞMAYAN ilk konumu seçer. Hiçbir aday tamamen boşsa (çok
+    kalabalık sahne), en az çakışan aday seçilir — algoritma her zaman
+    sonlanır. Etiket anchor'dan yeterince uzaklaştıysa ince bir "leader"
+    çizgisiyle hangi ölçüme ait olduğu gösterilir.
+    """
+    h, w = frame_shape[:2]
+    base_step = max(18.0, min(w, h) * 0.02)
+    placed: list[tuple[float, float, float, float]] = []
+    plans: list[dict[str, Any]] = []
+
+    # Deterministik sıralama (id) — aynı girdi her zaman aynı yerleşimi üretir.
+    ordered = sorted(measurements, key=lambda m: str(m.get("id", "")))
+    for m in ordered:
+        text = _label_text(m, unit)
+        tw, th = _text_box_size(text)
+        anchor = _measurement_anchor(m)
+        is_circle = m.get("contour_type") == "circle"
+
+        best_box: Optional[tuple[float, float, float, float]] = None
+        best_overlap: Optional[float] = None
+        candidates = [(0.0, 0.0)] + _candidate_offsets(is_circle, base_step)
+        for dx, dy in candidates:
+            cx = anchor[0] + dx
+            cy = anchor[1] + dy
+            box = (cx - tw / 2.0, cy - th / 2.0, tw, th)
+            overlap = sum(_overlap_area(box, other) for other in placed)
+            if best_overlap is None or overlap < best_overlap:
+                best_overlap = overlap
+                best_box = box
+            if overlap <= 0.0:
+                break
+
+        assert best_box is not None
+        bx, by, bw, bh = best_box
+        bx = min(max(0.0, bx), max(0.0, w - bw))
+        by = min(max(0.0, by), max(0.0, h - bh))
+        best_box = (bx, by, bw, bh)
+        placed.append(best_box)
+
+        box_center = (bx + bw / 2.0, by + bh / 2.0)
+        leader = math.hypot(box_center[0] - anchor[0], box_center[1] - anchor[1]) > (
+            th * 0.9
+        )
+        plans.append(
+            {
+                "id": m.get("id"),
+                "text": text,
+                "box": best_box,
+                "anchor": anchor,
+                "leader": leader,
+            }
+        )
+    return plans
+
+
+def _draw_label(out: np.ndarray, plan: dict[str, Any]) -> None:
+    bx, by, bw, bh = plan["box"]
+    x0, y0 = int(round(bx)), int(round(by))
+    x1, y1 = int(round(bx + bw)), int(round(by + bh))
+    if plan["leader"]:
+        box_center = (int(round(bx + bw / 2)), int(round(by + bh / 2)))
+        anchor_pt = (int(round(plan["anchor"][0])), int(round(plan["anchor"][1])))
+        cv2.line(out, anchor_pt, box_center, _LABEL_COLOR, 1, cv2.LINE_AA)
+    cv2.rectangle(out, (x0, y0), (x1, y1), (255, 255, 255), -1)
+    cv2.rectangle(out, (x0, y0), (x1, y1), _LABEL_COLOR, 1)
+    text_origin = (x0 + _LABEL_PAD_X, y1 - _LABEL_PAD_Y - 3)
+    cv2.putText(
+        out,
+        plan["text"],
+        text_origin,
+        _LABEL_FONT,
+        _LABEL_FONT_SCALE,
+        _LABEL_COLOR,
+        _LABEL_FONT_THICKNESS,
+        cv2.LINE_AA,
+    )
+
+
 def annotate_measurements(
-    frame: np.ndarray, measurements: list[dict[str, Any]]
+    frame: np.ndarray, measurements: list[dict[str, Any]], unit: str = "mm"
 ) -> np.ndarray:
-    """Ölçümleri BGR kopya üzerine çizer (debug)."""
+    """Ölçümleri + akıllı yerleştirilmiş sayısal etiketleri BGR kopya üzerine çizer.
+
+    ADIM 1: etiketler artık sadece yan paneле değil, doğrudan fotoğraf üstüne
+    (ilgili çizginin/çemberin yanına) çizilir; çakışan etiketler
+    `plan_label_placements` ile birbirinden kaydırılır.
+    """
     out = frame.copy()
-    color = (11, 79, 158)  # BGR ~ #0B4F9E
     for m in measurements:
         if m.get("contour_type") == "circle":
             cx, cy = m["center_px"]
             r = float(m["diameter_px"]) / 2.0
             center = (int(round(cx)), int(round(cy)))
-            cv2.circle(out, center, int(round(r)), color, 2)
-            cv2.circle(out, center, 3, color, -1)
+            cv2.circle(out, center, int(round(r)), _LABEL_COLOR, 2)
+            cv2.circle(out, center, 3, _LABEL_COLOR, -1)
         elif m.get("contour_type") == "line":
             p1 = tuple(int(round(v)) for v in m["from_px"])
             p2 = tuple(int(round(v)) for v in m["to_px"])
-            cv2.line(out, p1, p2, color, 2)
+            cv2.line(out, p1, p2, _LABEL_COLOR, 2)
+
+    if measurements:
+        for plan in plan_label_placements(measurements, unit, out.shape[:2]):
+            _draw_label(out, plan)
     return out
 
 
@@ -500,10 +710,151 @@ def process_frame_debug(
         [m.get("id") for m in measurements],
     )
 
-    annotated = annotate_measurements(frame, measurements)
+    annotated = annotate_measurements(frame, measurements, unit)
     return {
         "measurements": measurements,
         "binary": binary,
         "annotated": annotated,
         "reject_stats": reject_stats,
     }
+
+
+def _to_bgr(img: np.ndarray) -> np.ndarray:
+    if img.ndim == 2:
+        return cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+    return img
+
+
+def _measure_for_preview(
+    objects: list[tuple[np.ndarray, list[np.ndarray]]],
+    pixels_per_mm: float | None,
+    unit: str,
+    cfg: dict[str, Any],
+) -> tuple[list[dict[str, Any]], bool]:
+    """Reçete/Pipeline önizlemesi için ölçüm — kalibrasyon yoksa da çalışır.
+
+    Kalibre değilse gerçek `*_value` alanları None bırakılır (etiketler piksel
+    cinsinden gösterilir, bkz. `_label_text`); gerçek ölçüm akışı
+    (`process_frame`) bundan etkilenmez, hâlâ kalibrasyonu zorunlu kılar.
+    """
+    calibrated = bool(pixels_per_mm)
+    ratio = float(pixels_per_mm) if calibrated else 1.0
+    measurements = _measure_objects(objects, ratio, unit if calibrated else "mm", cfg)
+    if not calibrated:
+        for m in measurements:
+            if m.get("contour_type") == "circle":
+                m["diameter_value"] = None
+            else:
+                m["length_value"] = None
+    return measurements, calibrated
+
+
+def build_waterfall(
+    frame: np.ndarray,
+    cfg: dict[str, Any],
+    pixels_per_mm: float | None,
+    unit: str = "mm",
+) -> dict[str, Any]:
+    """Reçete/Pipeline sayfası — pipeline'ı adım adım çalıştırır.
+
+    Her adımın görüntüsünü (BGR, henüz küçültülmemiş) ve süresini (ms) döner.
+    Kontur bulunamazsa hata FIRLATMAZ; o ana kadarki adımları `detected=False`
+    ile döner (operatör "neden bulunamadı" diye tuning sırasında görebilsin).
+    docs/04-CV_PIPELINE.md §8.
+    """
+    steps: list[dict[str, Any]] = []
+
+    t0 = time.perf_counter()
+    gray = to_grayscale(frame)
+    steps.append(
+        {"step": "1. Griye Cevirme", "time_ms": (time.perf_counter() - t0) * 1000.0, "image": _to_bgr(gray)}
+    )
+
+    if cfg.get("use_clahe"):
+        t0 = time.perf_counter()
+        gray = apply_clahe(gray, cfg)
+        steps.append(
+            {"step": "1. On Isleme - CLAHE", "time_ms": (time.perf_counter() - t0) * 1000.0, "image": _to_bgr(gray)}
+        )
+
+    t0 = time.perf_counter()
+    blurred = apply_blur(gray, cfg)
+    steps.append(
+        {"step": "1. On Isleme - Blur", "time_ms": (time.perf_counter() - t0) * 1000.0, "image": _to_bgr(blurred)}
+    )
+
+    method_label = (
+        "2. Esikleme - Adaptive"
+        if str(cfg.get("threshold_method", "otsu")).lower() == "adaptive"
+        else "2. Esikleme - Otsu"
+    )
+    t0 = time.perf_counter()
+    binary = apply_threshold(blurred, cfg)
+    steps.append(
+        {"step": method_label, "time_ms": (time.perf_counter() - t0) * 1000.0, "image": _to_bgr(binary)}
+    )
+
+    if cfg.get("use_canny"):
+        t0 = time.perf_counter()
+        binary = apply_canny_overlay(blurred, binary, cfg)
+        steps.append(
+            {
+                "step": "2. Esikleme - Canny Ekle",
+                "time_ms": (time.perf_counter() - t0) * 1000.0,
+                "image": _to_bgr(binary),
+            }
+        )
+
+    if cfg.get("invert_binary"):
+        t0 = time.perf_counter()
+        binary = apply_invert(binary, cfg)
+        steps.append(
+            {
+                "step": "2. Esikleme - Ters Cevir",
+                "time_ms": (time.perf_counter() - t0) * 1000.0,
+                "image": _to_bgr(binary),
+            }
+        )
+
+    t0 = time.perf_counter()
+    closed, opened = apply_morphology(binary, cfg)
+    dt_ms = (time.perf_counter() - t0) * 1000.0
+    steps.append({"step": "3. Morfoloji - Close", "time_ms": dt_ms / 2.0, "image": _to_bgr(closed)})
+    steps.append({"step": "3. Morfoloji - Open", "time_ms": dt_ms / 2.0, "image": _to_bgr(opened)})
+    binary = opened
+
+    t0 = time.perf_counter()
+    reject_stats: dict[str, Any] = {}
+    objects = find_objects(binary, cfg, reject_stats=reject_stats)
+    dt_ms = (time.perf_counter() - t0) * 1000.0
+    contour_img = frame.copy()
+    if objects:
+        cv2.drawContours(contour_img, [o[0] for o in objects], -1, _LABEL_COLOR, 2)
+        for _, inners in objects:
+            if inners:
+                cv2.drawContours(contour_img, inners, -1, (0, 140, 255), 2)
+    steps.append(
+        {
+            "step": f"4. Kontur Tespiti ({len(objects)} nesne)",
+            "time_ms": dt_ms,
+            "image": contour_img,
+        }
+    )
+
+    if not objects:
+        logger.info("build_waterfall: kontur bulunamadi (0 nesne)")
+        return {"steps": steps, "detected": False, "measurements": []}
+
+    t0 = time.perf_counter()
+    measurements, calibrated = _measure_for_preview(objects, pixels_per_mm, unit, cfg)
+    dt_ms = (time.perf_counter() - t0) * 1000.0
+
+    if not measurements:
+        steps.append({"step": "5. Siniflandirma ve Olcum", "time_ms": dt_ms, "image": frame.copy()})
+        return {"steps": steps, "detected": False, "measurements": []}
+
+    annotated = annotate_measurements(frame, measurements, unit)
+    label = "5. Olcum Sonucu" if calibrated else "5. Olcum Sonucu (kalibrasyon yok, px)"
+    steps.append({"step": label, "time_ms": dt_ms, "image": annotated})
+
+    return {"steps": steps, "detected": True, "measurements": measurements}

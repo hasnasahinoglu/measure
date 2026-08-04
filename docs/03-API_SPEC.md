@@ -39,14 +39,15 @@ Kalibrasyon ekranı açıldığında (veya "Yeniden Çek" ile) ham/tam çözün�
 ```
 
 ### `POST /api/calibration/set`
-Kullanıcı, yakalanan fotoğraf üzerinde referans çemberi (+/− çap, ok tuşlarıyla konum) ayarlayıp onayladığında çağrılır. `pixel_diameter`, capture fotoğrafının piksel uzayındadır.
+Kullanıcı, yakalanan fotoğraf üzerinde referans çemberi (+/− butonları **veya** doğrudan piksel çapı girişi, ok tuşlarıyla/basılı-tutmayla konum) ayarlayıp onayladığında çağrılır. `pixel_diameter`, capture fotoğrafının piksel uzayındadır. `reference_object` operatörün Kalibrasyon ekranında serbestçe yazdığı isimdir (M11 — kod içinde "1 TL" hardcode değildir); gönderilmezse mevcut isim korunur.
 
 **Request:**
 ```json
 {
   "pixel_diameter": 412.5,
   "real_value": 26.15,
-  "unit": "mm"
+  "unit": "mm",
+  "reference_object": "1 TL"
 }
 ```
 **Response:**
@@ -54,6 +55,7 @@ Kullanıcı, yakalanan fotoğraf üzerinde referans çemberi (+/− çap, ok tu�
 {
   "pixels_per_mm": 15.774,
   "unit": "mm",
+  "reference_object": "1 TL",
   "calibrated_at": "2026-07-31T10:12:00Z"
 }
 ```
@@ -65,6 +67,7 @@ Backend, `real_value`'yu dahili olarak mm'ye çevirip `pixels_per_mm` hesaplar v
 {
   "is_calibrated": true,
   "pixels_per_mm": 15.774,
+  "reference_object": "1 TL",
   "reference_real_diameter_mm": 26.15,
   "calibrated_at": "2026-07-31T10:12:00Z",
   "ui_circle_diameter_px": 300,
@@ -73,13 +76,15 @@ Backend, `real_value`'yu dahili olarak mm'ye çevirip `pixels_per_mm` hesaplar v
 }
 ```
 > `ui_circle_*` alanları `config.json` → `calibration` bölümünden gelir; frontend referans çemberinin başlangıç çapını, boyut ve konum adımlarını buradan alır (hardcode yok).
+>
+> **M11 not:** Bir Reçete aktifleştirildiğinde (`POST /api/recipes/{name}/activate`, bkz. §6) `pixels_per_mm`/`reference_object`/`reference_real_diameter_mm` bu endpoint'ten BAĞIMSIZ olarak da güncellenebilir — optik perspektif hatası nedeniyle her reçetenin kendi oranı vardır (`04-CV_PIPELINE.md` §6.1).
 
 ---
 
 ## 3. Ayarlar
 
 ### `GET /api/settings`
-`config.json` dosyasının **tamamını** döner (tüm üst bölümler).
+`config.json` dosyasının **tamamını** döner (tüm üst bölümler) — bu, backend'in doğruluk kaynağıdır. **Operatör (HMI) arayüzü** artık bunun sadece bir alt kümesini (`settings.unit`, kamera kalite/çözünürlük alanları, `measurement`) düzenlenebilir gösterir; `device_index`/`capture_backend`/`server`/`manual_measure`/`cv_pipeline` (Reçete/Pipeline sayfasına taşındı) UI'dan kaldırılmıştır ama API'de değişmemiştir (M11 — bkz. `05-UI_SPEC.md` §2).
 
 **Response (özet):**
 ```json
@@ -92,16 +97,17 @@ Backend, `real_value`'yu dahili olarak mm'ye çevirip `pixels_per_mm` hesaplar v
     "viewfinder_target_fps": 20, "viewfinder_jpeg_quality": 80,
     "capture_jpeg_quality": 95
   },
-  "calibration": { "pixels_per_mm": null, "reference_object": "1_try_coin", "reference_real_diameter_mm": 26.15, "last_calibrated_at": null, "ui_circle_diameter_px": 300, "ui_circle_step_px": 2, "ui_circle_move_step_px": 5 },
+  "calibration": { "pixels_per_mm": null, "reference_object": "1 TL", "reference_real_diameter_mm": 26.15, "last_calibrated_at": null, "ui_circle_diameter_px": 300, "ui_circle_step_px": 2, "ui_circle_move_step_px": 5 },
   "cv_pipeline": { "circularity_threshold": 0.85, "/* …tüm cv_pipeline alanları… */": true },
   "measurement": { "burst_frame_count": 3, "burst_capture_interval_ms": 80, "burst_min_valid_frames": 2 },
   "manual_measure": { "snap_origin_tolerance_px": 10, "snap_axis_tolerance_deg": 3, "line_hit_tolerance_px": 8 },
-  "settings": { "unit": "mm" }
+  "settings": { "unit": "mm" },
+  "pipeline_debug": { "preview_width_px": 1080, "preview_jpeg_quality": 80 }
 }
 ```
 
 ### `PUT /api/settings`
-Kısmi güncelleme: gönderilen üst bölümler (`server` | `camera` | `calibration` | `cv_pipeline` | `measurement` | `manual_measure` | `settings`) mevcut config ile deep-merge edilir; gönderilmeyenler korunur. Geçersiz değer → HTTP **422** `SETTINGS_VALIDATION_ERROR`.
+Kısmi güncelleme: gönderilen üst bölümler (`server` | `camera` | `calibration` | `cv_pipeline` | `measurement` | `manual_measure` | `settings` | `pipeline_debug`) mevcut config ile deep-merge edilir; gönderilmeyenler korunur. Geçersiz değer → HTTP **422** `SETTINGS_VALIDATION_ERROR`.
 
 `calibration.pixels_per_mm` ve `calibration.last_calibrated_at` PUT ile yazılmaz (kalibrasyon endpoint'i yazar).
 
@@ -243,7 +249,82 @@ M9 — uçtan uca donanım testi sırasında anlık sistem durumu (ölçüm algo
 
 ---
 
-## 5. Hata Kodları
+## 6. Reçete (Recipe) — M11 ADIM 3
+
+`recipes.json` tabanlı (DB değil) cisim/reçete deposu — her reçete kendi `cv_pipeline` ayarlarını **ve** kendi `pixels_per_mm`/referans bilgisini taşır. Gerekçe: endüstriyel kameralarda optik perspektif (paraksiyel) hatası nedeniyle farklı kalınlık/boydaki parçalar farklı çalışma mesafesinde durur, dolayısıyla piksel/mm oranı fikstüre özeldir — global/tek bir kalibrasyon **yeterli değildir** (bkz. `04-CV_PIPELINE.md` §6.1). Bir reçete aktifleştirildiğinde `cv_pipeline` + `pixels_per_mm` + referans bilgisi **tek adımda** canlı `config.json`'a yazılır; operatörden yeniden kalibrasyon istenmez.
+
+Reçete kaydı: `{ "name", "reference_object", "reference_real_diameter_mm", "pixels_per_mm", "cv_pipeline" }`.
+
+### `GET /api/recipes`
+**Response:**
+```json
+{
+  "active_recipe_name": "Buyuk Disk",
+  "recipes": [
+    {
+      "name": "Buyuk Disk",
+      "reference_object": "1 TL",
+      "reference_real_diameter_mm": 23.25,
+      "pixels_per_mm": 12.5,
+      "cv_pipeline": { "/* …tüm cv_pipeline alanları… */": true }
+    }
+  ]
+}
+```
+
+### `POST /api/recipes`
+Yeni bir reçete oluşturur ("Yeni Ekle / Farklı Kaydet"). Gövde `RecipeCreateRequest` = yukarıdaki kayıt + `name`. Operatör sadece bir isim girer; `pixels_per_mm`/`cv_pipeline`/referans bilgisi frontend tarafından **anlık canlı config'ten** doldurulur (M11 ADIM 3 — "o anki `pixels_per_mm` değeri de reçeteye mühürlenir"). Aynı isim varsa HTTP **409** `RECIPE_ALREADY_EXISTS`. Yanıt `GET /api/recipes` ile aynı şema.
+
+### `PUT /api/recipes/{name}`
+Var olan bir reçeteyi üzerine yazar ("Kaydet"). Gövde: kayıt (isim hariç). Yoksa HTTP **404** `RECIPE_NOT_FOUND`.
+
+### `DELETE /api/recipes/{name}`
+Reçeteyi siler. Aktif reçete silinirse `active_recipe_name` `null` olur (canlı config **değişmez** — sadece bookkeeping). Yoksa HTTP **404** `RECIPE_NOT_FOUND`.
+
+### `POST /api/recipes/{name}/activate`
+Reçeteyi etkinleştirir: `cv_pipeline` + `pixels_per_mm` + `reference_object`/`reference_real_diameter_mm` **tek adımda** canlı `config.json`'a yazılır (bkz. `calibration_service.apply_recipe_calibration`).
+
+**Response:**
+```json
+{
+  "config": { "/* GET /api/settings ile aynı tam yapı, güncellenmiş */": true },
+  "active_recipe_name": "Buyuk Disk"
+}
+```
+
+---
+
+## 7. Reçete / Pipeline Debug (Şelale / Waterfall) — M11 ADIM 4
+
+Operatör "Reçete / Pipeline" sayfasında bir CV ayarını değiştirdiğinde (debounce ile) tetiklenir. **Taslak** (henüz kaydedilmemiş) `cv_pipeline` ayarları, bellekteki (veya lazy yakalanan) TEK bir 4K test karesi üzerinde adım adım çalıştırılır; `config.json` bu istekle **değiştirilmez**.
+
+### `POST /api/debug-pipeline/capture`
+Yeni bir 4K test karesi yakalar ve bellekte tutar (diske yazılmaz — bu bir ölçüm geçmişi değildir, AGENTS.md).
+
+**Response:** `{ "width": 3840, "height": 2160 }`. Kamera yoksa HTTP **503** `CAMERA_NOT_AVAILABLE`.
+
+### `POST /api/debug-pipeline`
+**Request:**
+```json
+{ "cv_pipeline": { "/* taslak — henüz kaydedilmemiş cv_pipeline alanları */": true } }
+```
+**Response:**
+```json
+{
+  "detected": true,
+  "measurements": [ "/* /api/measure ile aynı şema (kalibrasyon yoksa *_value: null, etiket px gösterir) */" ],
+  "steps": [
+    { "step": "1. Griye Cevirme", "time_ms": 1.2, "image_base64": "...jpeg..." },
+    { "step": "2. Esikleme - Otsu", "time_ms": 3.4, "image_base64": "...jpeg..." },
+    { "step": "4. Kontur Tespiti (1 nesne)", "time_ms": 0.9, "image_base64": "...jpeg..." }
+  ]
+}
+```
+Her adımın görüntüsü `pipeline_debug.preview_width_px`'e küçültülüp `pipeline_debug.preview_jpeg_quality` ile JPEG'e sıkıştırılır (asıl işleme her zaman 4K'da yapılır — sadece dönen önizleme küçültülür). Test karesi hiç yoksa bu endpoint otomatik olarak bir tane yakalar (kamera yoksa HTTP **503**). Kontur bulunamazsa hata FIRLATILMAZ; `detected: false` ile o ana kadarki adımlar döner (operatör nedenini görebilsin).
+
+---
+
+## 8. Hata Kodları
 
 | Kod | Anlamı |
 |---|---|
@@ -253,3 +334,5 @@ M9 — uçtan uca donanım testi sırasında anlık sistem durumu (ölçüm algo
 | `INSUFFICIENT_VALID_FRAMES` | Burst ölçümde yeterli geçerli kare yok |
 | `SETTINGS_VALIDATION_ERROR` | Ayarlar PUT gövdesi geçersiz (HTTP 422) |
 | `INVALID_UNIT` | Desteklenmeyen birim değeri gönderildi |
+| `RECIPE_NOT_FOUND` | Belirtilen isimde bir reçete yok (HTTP 404) |
+| `RECIPE_ALREADY_EXISTS` | Aynı isimde bir reçete zaten var (HTTP 409) |

@@ -1,0 +1,34 @@
+{
+  "active_recipe_name": "Disk 3",
+  "recipes": [
+    {
+      "name": "Disk 3",
+      "reference_object": "Disk3",
+      "reference_real_diameter_mm": 77.0,
+      "pixels_per_mm": 22.857142857142858,
+      "cv_pipeline": {
+        "circularity_threshold": 0.85,
+        "approx_epsilon_ratio": 0.05,
+        "min_contour_area": 500.0,
+        "max_contour_area": 0.0,
+        "min_edge_length_px": 600.0,
+        "gaussian_blur_ksize": 25,
+        "morph_kernel_size": 5,
+        "morph_close_iterations": 1,
+        "threshold_method": "otsu",
+        "adaptive_block_size": 11,
+        "adaptive_c": 2.0,
+        "use_canny": false,
+        "canny_low": 50.0,
+        "canny_high": 150.0,
+        "invert_binary": false,
+        "use_clahe": false,
+        "clahe_clip_limit": 2.0,
+        "clahe_tile_grid": 8,
+        "exclude_border_contours": true,
+        "border_margin_px": 5,
+        "object_selection": "largest"
+      }
+    }
+  ]
+}

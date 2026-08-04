@@ -37,17 +37,22 @@ class CalibrationSetRequest(BaseModel):
     pixel_diameter: float = Field(..., gt=0)
     real_value: float = Field(..., gt=0)
     unit: Unit = "mm"
+    # Operatörün Kalibrasyon ekranında serbest metin olarak girdiği isim
+    # (docs/05-UI_SPEC.md §3 — artık "1 TL" kod içinde hardcode değildir).
+    reference_object: Optional[str] = Field(None, min_length=1, max_length=80)
 
 
 class CalibrationSetResponse(BaseModel):
     pixels_per_mm: float
     unit: Unit
+    reference_object: str
     calibrated_at: datetime
 
 
 class CalibrationStatusResponse(BaseModel):
     is_calibrated: bool
     pixels_per_mm: Optional[float] = None
+    reference_object: str
     reference_real_diameter_mm: float
     calibrated_at: Optional[datetime] = None
     ui_circle_diameter_px: float
@@ -91,7 +96,7 @@ class CameraConfig(BaseModel):
 
 class CalibrationConfig(BaseModel):
     pixels_per_mm: Optional[float] = Field(None, gt=0)
-    reference_object: str = "1_try_coin"
+    reference_object: str = "1 TL"
     reference_real_diameter_mm: float = Field(26.15, gt=0)
     last_calibrated_at: Optional[str] = None
     ui_circle_diameter_px: float = Field(300, gt=0, le=10000)
@@ -143,6 +148,17 @@ class AppSettingsBlock(BaseModel):
     unit: Unit = "mm"
 
 
+class PipelineDebugConfig(BaseModel):
+    """Reçete/Pipeline şelale önizlemesi — sadece görüntü aktarım kalitesi.
+
+    Asıl ölçüm motoru her zaman 4K çalışır; bu alanlar yalnızca operatöre
+    gösterilen küçültülmüş önizleme görüntülerini etkiler.
+    """
+
+    preview_width_px: int = Field(1080, ge=160, le=3840)
+    preview_jpeg_quality: int = Field(80, ge=1, le=100)
+
+
 class FullConfigModel(BaseModel):
     """config.json'un tamamı — GET /api/settings yanıt gövdesi."""
 
@@ -153,6 +169,7 @@ class FullConfigModel(BaseModel):
     measurement: MeasurementConfig
     manual_measure: ManualMeasureConfig
     settings: AppSettingsBlock
+    pipeline_debug: PipelineDebugConfig
 
 
 class FullConfigUpdateRequest(BaseModel):
@@ -165,6 +182,7 @@ class FullConfigUpdateRequest(BaseModel):
     measurement: Optional[MeasurementConfig] = None
     manual_measure: Optional[ManualMeasureConfig] = None
     settings: Optional[AppSettingsBlock] = None
+    pipeline_debug: Optional[PipelineDebugConfig] = None
 
 
 class SettingsUpdateResponse(BaseModel):
@@ -245,3 +263,63 @@ class ManualMeasurementResponse(BaseModel):
     distance_px: float
     distance_value: float
     unit: Unit
+
+
+# --- Reçete (Recipe) — recipes.json, docs/03-API_SPEC.md §6 ---
+#
+# pixels_per_mm KASITLI OLARAK reçetenin bir parçasıdır: endüstriyel
+# kameralarda optik perspektif (paraksiyel) hatası nedeniyle farklı
+# kalınlıktaki/boydaki parçalar farklı çalışma mesafesinde durur, dolayısıyla
+# piksel/mm oranı fikstüre (dolayısıyla reçeteye) özeldir — global/tek bir
+# değer DEĞİLDİR (bkz. docs/04-CV_PIPELINE.md §6.1).
+
+
+class RecipeSavePayload(BaseModel):
+    reference_object: str = Field(..., min_length=1, max_length=80)
+    reference_real_diameter_mm: float = Field(..., gt=0)
+    pixels_per_mm: float = Field(..., gt=0)
+    cv_pipeline: CvPipelineConfig
+
+
+class RecipeCreateRequest(RecipeSavePayload):
+    name: str = Field(..., min_length=1, max_length=60)
+
+
+class RecipeModel(RecipeSavePayload):
+    name: str
+
+
+class RecipeListResponse(BaseModel):
+    active_recipe_name: Optional[str] = None
+    recipes: list[RecipeModel] = Field(default_factory=list)
+
+
+class RecipeActivateResponse(BaseModel):
+    config: FullConfigModel
+    active_recipe_name: str
+
+
+# --- Reçete/Pipeline Şelale (Waterfall) Debug — docs/04-CV_PIPELINE.md §8 ---
+
+
+class PipelineDebugRequest(BaseModel):
+    """Kaydedilmemiş taslak cv_pipeline ayarları — config.json'a YAZILMAZ."""
+
+    cv_pipeline: CvPipelineConfig
+
+
+class PipelineDebugStep(BaseModel):
+    step: str
+    time_ms: float
+    image_base64: str
+
+
+class PipelineDebugResponse(BaseModel):
+    steps: list[PipelineDebugStep]
+    detected: bool
+    measurements: list[MeasurementItem] = Field(default_factory=list)
+
+
+class PipelineDebugCaptureResponse(BaseModel):
+    width: int
+    height: int

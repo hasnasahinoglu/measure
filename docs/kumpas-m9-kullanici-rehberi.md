@@ -20,8 +20,12 @@ Her ayar `backend/config.json` içinde. Bir alanı değiştirdikten sonra:
 - Diğer her şey (cv_pipeline, measurement, manual_measure, calibration) canlı
   okunur, restart gerekmez.
 
-Ayarlar Paneli'nden (M7) de bu alanların çoğunu değiştirebilirsiniz —
-elle `config.json` düzenlemek zorunda değilsiniz, panel de aynı dosyaya yazıyor.
+Ayarlar Paneli'nden birim, kamera kalitesi ve burst ölçüm alanlarını
+değiştirebilirsiniz — elle `config.json` düzenlemek zorunda değilsiniz, panel
+de aynı dosyaya yazıyor. **M11 notu:** `device_index`, `capture_backend`,
+`server.*` ve `manual_measure.*` artık Ayarlar Paneli'nde YOKTUR (sadece
+`config.json`'da elle değiştirilir); `cv_pipeline` ise Ayarlar'dan çıkıp
+navbar'daki bağımsız **"Reçete / Pipeline"** sayfasına taşındı (bkz. Adım 6).
 
 ---
 
@@ -31,7 +35,9 @@ elle `config.json` düzenlemek zorunda değilsiniz, panel de aynı dosyaya yazı
 | Alan | Ne işe yarar |
 |---|---|
 | `host`, `port` | Backend'in dinlediği adres |
-| `cors_origins` | Frontend'in çalıştığı adres(ler) — buraya eklenmezse tarayıcı konsolunda CORS hatası görürsünüz |
+| `allowed_origins` | Frontend'in çalıştığı adres(ler) — buraya eklenmezse tarayıcı konsolunda CORS hatası görürsünüz |
+
+> **M11:** Bu bölüm Ayarlar Paneli'nde YOKTUR, sadece `config.json`'da elle değiştirilir (değişiklik process restart gerektirir).
 
 ### `camera`
 Kamera artık **ikili çözünürlük** modeliyle çalışır: arka planda sürekli
@@ -41,8 +47,8 @@ halidir.
 
 | Alan | Ne işe yarar | Ne zaman değiştirilir |
 |---|---|---|
-| `device_index` | Kamera index'i (int) veya video dosyası yolu | Yanlış/başka kamera açılıyorsa |
-| `capture_backend` | `auto` / `dshow` / `msmf` / `v4l2` | Windows'ta "can't grab frame" hatası → `dshow` deneyin |
+| `device_index` | Kamera index'i (int) veya video dosyası yolu | Yanlış/başka kamera açılıyorsa (**M11:** sadece `config.json`'da, Ayarlar Paneli'nde yok) |
+| `capture_backend` | `auto` / `dshow` / `msmf` / `v4l2` | Windows'ta "can't grab frame" hatası → `dshow` deneyin (**M11:** sadece `config.json`'da) |
 | `capture_width`, `capture_height`, `requested_fps` | Burst ölçüm/kalibrasyon için ham yakalama çözünürlüğü/FPS | Kamera 4K desteklemiyorsa düşürün; performans sorunuysa `requested_fps` azaltın |
 | `viewfinder_width`, `viewfinder_height`, `viewfinder_target_fps`, `viewfinder_jpeg_quality` | Sadece kadraj için düşük çözünürlüklü vizör akışı | Vizör donuk/yavaşsa çözünürlük veya FPS düşürün |
 | `capture_jpeg_quality` | Burst/kalibrasyon fotoğraflarının JPEG kalitesi | Bant genişliği/kalite dengesi |
@@ -51,12 +57,18 @@ halidir.
 ### `calibration`
 | Alan | Ne işe yarar |
 |---|---|
-| `pixels_per_mm` | Piksel→mm dönüşüm katsayısı (1 TL ile hesaplanıyor) |
+| `pixels_per_mm` | Piksel→mm dönüşüm katsayısı (referans nesneyle hesaplanıyor) |
+| `reference_object` | Operatörün kalibrasyon ekranında serbestçe girdiği referans nesne ismi (varsayılan öneri `"1 TL"`, hardcode değil — **M11**) |
 | referans çap/varsayılan mm değeri | Kalibrasyon ekranındaki varsayılan placeholder |
 
 **Test:** 1 TL'nin gerçek çapı ~23.25 mm. Kalibrasyon sonrası hesaplanan
 `pixels_per_mm` ile bir cetvel/başka bilinen ölçüde nesneyi ölçüp tutarlılığı
 kontrol edin.
+
+> **M11 — Reçete ile ilişki:** Farklı kalınlıktaki cisimler farklı `pixels_per_mm`
+> gerektirebilir (optik perspektif/çalışma mesafesi farkı, `04-CV_PIPELINE.md` §6.1).
+> Bu yüzden her Reçete kendi `pixels_per_mm`'ini taşır; reçete değiştiğinde
+> yeniden kalibrasyon YAPMANIZ gerekmez, aktivasyon bunu otomatik uygular.
 
 ### `cv_pipeline` (M3 + M3-sağlamlaştırma)
 | Alan | Ne işe yarar | Sorun → Ayar |
@@ -78,6 +90,12 @@ kontrol edin.
 > Not: `cv_pipeline` artık yalnızca burst ölçümdeki her bir kareye uygulanır;
 > sürekli çalışan bir "canlı pipeline" veya overlay yumuşatma yoktur
 > (`overlay_smoothing_window`, `pipeline_hz` kaldırıldı).
+>
+> **M11:** Bu alanları artık Ayarlar Paneli'nden değil, navbar'daki **"Reçete /
+> Pipeline"** sayfasından değiştirirsiniz — değişiklik yaptığınız anda sağdaki
+> Şelale (Waterfall) önizlemesinde canlı olarak görürsünüz (kaydetmeden önce
+> `config.json`'a yazılmaz). Farklı cisimler için bu ayarları + o anki
+> `pixels_per_mm`'i bir Reçete olarak saklayabilirsiniz (navbar CRUD butonları).
 
 ### `measurement` (M10 — Burst Ölçüm)
 | Alan | Ne işe yarar |
@@ -166,21 +184,44 @@ kontur nesneyi doğru sarıyor mu görsel olarak kontrol edin.
 4. Birkaç çizgi art arda çizin (çoklu ölçüm), Geri Al / Silgi / ESC
    butonlarını deneyin.
 
-### Adım 6 — Ayarlar Paneli (M7)
-1. Panelden birkaç `cv_pipeline` eşiğini değiştirip kaydedin, Adım 2'yi
-   tekrarlayıp etkisini görün.
-2. `camera.device_index`'i değiştirip "camera_restarting" bildirimi
-   çıkıyor mu, kamera gerçekten yeniden bağlanıyor mu kontrol edin.
-3. `server.port`'u değiştirip `restart_required` bildirimi çıkıyor mu
-   kontrol edin (backend'i elle yeniden başlatmanız gerekecek).
+### Adım 6 — Ayarlar Paneli (M7, M11'de sadeleştirildi)
+1. Panelden birim/kamera kalitesi/burst alanlarını değiştirip kaydedin;
+   `device_index`/`capture_backend`/`server.*`/`manual_measure.*`/`cv_pipeline`
+   alanlarının panelde OLMADIĞINI doğrulayın (M11 — bunlar artık sadece
+   `config.json`'da veya Reçete/Pipeline sayfasında).
+2. `camera.*` alanlarını değiştirip "camera_restarting" bildirimi çıkıyor mu,
+   kamera gerçekten yeniden bağlanıyor mu kontrol edin.
+3. `config.json`'da elle `server.port`'u değiştirip backend'i yeniden
+   başlatmanız gerektiğini doğrulayın.
 4. "Varsayılanlara Sıfırla" butonunu deneyin.
 
-### Adım 7 — Görsel tutarlılık (M8)
-1. Tüm ekranlar arasında gezinin (ana/vizör, kalibrasyon, manuel, ayarlar):
-   renk paleti, buton stilleri, spacing tutarlı mı.
-2. Hata/boş durumları (kamera yok, kalibrasyon yok, yetersiz kare) her ekranda
-   benzer görsel dille mi gösteriliyor.
+### Adım 7 — Reçete Yönetimi ve Pipeline Şelalesi (M11)
+1. Navbar'daki **"Reçete / Pipeline"** sayfasını açın; bellekte test karesi
+   yoksa otomatik bir 4K kare yakalandığını, sağda şelale kartlarının
+   (Griye Çevirme → Blur → Eşikleme → Morfoloji → Kontur Tespiti → Ölçüm)
+   sırayla göründüğünü doğrulayın.
+2. Sol kolonda `threshold_method`'u `Otsu` ↔ `Adaptive` arasında değiştirin;
+   ilgili alanların (adaptive_block_size/adaptive_c) gösterilip/gizlendiğini
+   ve sağdaki şelalenin debounce ile güncellendiğini kontrol edin.
+3. Navbar'dan **"Yeni / Farklı Kaydet"** ile bir reçete oluşturun (ör.
+   "Test Reçetesi"); o anki `pixels_per_mm` değerinin reçeteye kaydedildiğini
+   (`GET /api/recipes` ile) doğrulayın.
+4. Kalibrasyonu değiştirip (farklı bir `pixels_per_mm` üretecek şekilde) başka
+   bir reçete daha kaydedin; navbar dropdown'undan ilk reçeteye geri dönüp
+   `pixels_per_mm`'in **otomatik** olarak o reçetenin değerine döndüğünü,
+   yeniden kalibrasyon istenmediğini doğrulayın.
+5. Aktif reçeteyi **"Sil"** ile silin; canlı ayarların (config.json)
+   değişmediğini, sadece navbar seçiminin sıfırlandığını doğrulayın.
+
+### Adım 8 — Görsel tutarlılık (M8, M11)
+1. Tüm ekranlar arasında gezinin (ana/vizör, kalibrasyon, ayarlar, manuel,
+   reçete/pipeline): renk paleti, buton stilleri, spacing tutarlı mı.
+2. Hata/boş durumları (kamera yok, kalibrasyon yok, yetersiz kare, reçete
+   bulunamadı) her ekranda benzer görsel dille mi gösteriliyor.
 3. Klavye ile gezinme (ESC ile geri dönüş) her ekranda tutarlı mı.
+4. Ölçüm sonucu fotoğrafındaki etiketlerin (D/L) birbirinin üzerine binmediğini,
+   sıkışık iki ölçüm yan yana olduğunda otomatik kaydığını doğrulayın (M11
+   Adım 1, `04-CV_PIPELINE.md` §8).
 
 ---
 
@@ -200,6 +241,8 @@ kontur nesneyi doğru sarıyor mu görsel olarak kontrol edin.
 | Kamera "can't grab frame" (Windows) | `camera.capture_backend: dshow` |
 | Kamera sık kopuyor | `camera` retry/reconnect parametrelerini artır |
 | Manuel ölçümde snap çok agresif/pasif | `manual_measure.snap_origin_tolerance_px` |
+| Reçete aktifleştirilince ölçüm yanlış çıkıyor | O reçetenin `pixels_per_mm`'i kaydedilirken canlı kalibrasyon yanlış olabilir — reçeteyi silip yeniden kalibre ederek "Farklı Kaydet" yapın |
+| Şelale önizlemesi çok yavaş/ağ trafiği yüksek | `pipeline_debug.preview_width_px` / `preview_jpeg_quality` düşürün (asıl ölçüm 4K'da kalır) |
 
 ---
 
@@ -216,7 +259,10 @@ kontur nesneyi doğru sarıyor mu görsel olarak kontrol edin.
 - [ ] Manuel ölçüm — bilinen mesafe ile doğrulandı
 - [ ] Manuel ölçüm — snap davranışı çalışıyor
 - [ ] Ayarlar paneli — kaydetme, camera restart, server restart_required
-- [ ] Görsel tutarlılık tüm ekranlarda sağlanmış
+- [ ] Reçete CRUD (Yeni/Farklı Kaydet, Kaydet, Sil) ve `pixels_per_mm`'in reçeteyle birlikte doğru uygulanması
+- [ ] Reçete/Pipeline sayfası — şelale önizlemesi debounce ile güncelleniyor, radio-group koşullu alanlar doğru
+- [ ] Ölçüm sonucu fotoğrafındaki etiketler çakışmıyor (akıllı yerleşim)
+- [ ] Görsel tutarlılık tüm ekranlarda sağlanmış (vizör, kalibrasyon, ayarlar, manuel, reçete/pipeline)
 
 Her madde geçtikçe `docs/06-TASKS.md`'deki ilgili milestone'u `[~]`'den
 kesin `[x]`'e çevirtin (kod yazan AI'ya tek satırlık bir onay promptuyla

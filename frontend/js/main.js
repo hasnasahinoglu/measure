@@ -8,12 +8,16 @@ const API_BASE = "http://localhost:8000";
 const state = {
   unit: "mm",
   isCalibrated: false,
+  referenceObjectName: "1 TL",
   referenceRealDiameterMm: 26.15,
   uiCircleDiameterPx: 300,
   uiCircleStepPx: 2,
   uiCircleMoveStepPx: 5,
   /** Son başarılı burst ölçümü — manuel ölçüm ekranında orijin ipucu için. */
   lastMeasurement: null,
+  /** ADIM 3 — Cisim/Reçete yönetimi (recipes.js) */
+  activeRecipeName: null,
+  recipes: [],
 };
 
 function showToast(message, durationMs = 2500) {
@@ -72,6 +76,7 @@ async function refreshCalibrationStatus() {
     if (!res.ok) return;
     const data = await res.json();
     state.isCalibrated = Boolean(data.is_calibrated);
+    state.referenceObjectName = data.reference_object ?? state.referenceObjectName;
     state.referenceRealDiameterMm = data.reference_real_diameter_mm ?? 26.15;
     state.uiCircleDiameterPx = data.ui_circle_diameter_px ?? 300;
     state.uiCircleStepPx = data.ui_circle_step_px ?? 2;
@@ -104,11 +109,22 @@ function initNavbar() {
       closeSettingsPanel();
     }
   });
+
+  document.getElementById("nav-calibration-btn")?.addEventListener("click", () => {
+    closeSettingsPanel();
+    if (typeof openCalibrationScreen === "function") openCalibrationScreen();
+  });
+
+  document.getElementById("nav-recipe-page-btn")?.addEventListener("click", () => {
+    closeSettingsPanel();
+    if (typeof openRecipeScreen === "function") openRecipeScreen();
+  });
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
   initNavbar();
   setCameraStreamSources();
   await refreshCalibrationStatus();
+  if (typeof loadRecipesIntoNavbar === "function") await loadRecipesIntoNavbar();
   showScreen("live-screen");
 });

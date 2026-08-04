@@ -11,40 +11,37 @@
     "capture_backend": "auto",
     "capture_width": 3840,
     "capture_height": 2160,
-    "requested_fps": 15,
+    "requested_fps": 15.0,
     "viewfinder_width": 1920,
     "viewfinder_height": 1080,
-    "viewfinder_target_fps": 20,
+    "viewfinder_target_fps": 20.0,
     "viewfinder_jpeg_quality": 80,
     "capture_jpeg_quality": 95
   },
   "calibration": {
-    "pixels_per_mm": 5.978142076502732,
-    "reference_object": "1_try_coin",
+    "pixels_per_mm": 6.021857923497268,
+    "reference_object": "Disk3",
     "reference_real_diameter_mm": 183.0,
-    "last_calibrated_at": "2026-08-03T23:21:35Z",
-    "ui_circle_diameter_px": 1500,
-    "ui_circle_step_px": 2,
-    "ui_circle_move_step_px": 5
-  },
-  "settings": {
-    "unit": "mm"
+    "last_calibrated_at": "2026-08-04T02:09:45Z",
+    "ui_circle_diameter_px": 1500.0,
+    "ui_circle_step_px": 2.0,
+    "ui_circle_move_step_px": 5.0
   },
   "cv_pipeline": {
     "circularity_threshold": 0.85,
-    "approx_epsilon_ratio": 0.01,
-    "min_contour_area": 500,
-    "max_contour_area": 0,
-    "min_edge_length_px": 20,
-    "gaussian_blur_ksize": 5,
+    "approx_epsilon_ratio": 0.05,
+    "min_contour_area": 500.0,
+    "max_contour_area": 0.0,
+    "min_edge_length_px": 600.0,
+    "gaussian_blur_ksize": 25,
     "morph_kernel_size": 5,
     "morph_close_iterations": 1,
     "threshold_method": "otsu",
     "adaptive_block_size": 11,
-    "adaptive_c": 2,
+    "adaptive_c": 2.0,
     "use_canny": false,
-    "canny_low": 50,
-    "canny_high": 150,
+    "canny_low": 50.0,
+    "canny_high": 150.0,
     "invert_binary": false,
     "use_clahe": false,
     "clahe_clip_limit": 2.0,
@@ -59,8 +56,15 @@
     "burst_min_valid_frames": 2
   },
   "manual_measure": {
-    "snap_origin_tolerance_px": 10,
-    "snap_axis_tolerance_deg": 3,
-    "line_hit_tolerance_px": 8
+    "snap_origin_tolerance_px": 10.0,
+    "snap_axis_tolerance_deg": 3.0,
+    "line_hit_tolerance_px": 8.0
+  },
+  "settings": {
+    "unit": "mm"
+  },
+  "pipeline_debug": {
+    "preview_width_px": 1080,
+    "preview_jpeg_quality": 80
   }
 }

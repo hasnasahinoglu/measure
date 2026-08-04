@@ -160,7 +160,7 @@ async def measure():
             ),
         )
 
-    annotated = annotate_measurements(combined["frame"], combined["measurements"])
+    annotated = annotate_measurements(combined["frame"], combined["measurements"], unit)
     jpeg = await asyncio.to_thread(
         camera_service.encode_jpeg, annotated, camera_service.capture_jpeg_quality
     )

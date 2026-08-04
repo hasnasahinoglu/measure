@@ -116,6 +116,82 @@ h1, h2, h3, strong {
   width: 40px;
 }
 
+/* Navbar sağ taraf — Kalibrasyon / Reçete-Pipeline / Aktif Reçete seçici (M11) */
+.navbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.navbar-nav-btn {
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: transparent;
+  color: var(--color-white);
+  padding: 8px 14px;
+  border-radius: 4px;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.navbar-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.recipe-switcher {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+
+.recipe-select {
+  padding: 7px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  background: var(--color-white);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+  max-width: 180px;
+}
+
+.recipe-crud {
+  display: flex;
+  gap: 4px;
+}
+
+.navbar-btn {
+  padding: 7px 10px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--color-white);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.navbar-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.navbar-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.navbar-btn-danger:hover:not(:disabled) {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+}
+
 /* Ayarlar paneli — docs/05-UI_SPEC.md §2 */
 .settings-panel {
   position: absolute;
@@ -332,10 +408,37 @@ h1, h2, h3, strong {
   color: var(--color-white);
 }
 
+.diameter-btn:active {
+  background: var(--color-primary);
+  color: var(--color-white);
+  transform: scale(0.95);
+}
+
 .diameter-readout {
   margin: 0;
   font-size: 14px;
   color: var(--color-text);
+}
+
+.cal-reference-name-field {
+  padding: 0;
+}
+
+.diameter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.diameter-input {
+  width: 84px;
+  text-align: center;
+  padding: 8px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-primary);
 }
 
 .real-size-row {
@@ -650,11 +753,216 @@ h1, h2, h3, strong {
   color: var(--color-white);
 }
 
+/* --- Reçete / Pipeline sayfası — split-screen + şelale (waterfall) (M11 ADIM 4) --- */
+.recipe-layout {
+  display: flex;
+  height: calc(100vh - var(--navbar-height));
+  align-items: stretch;
+}
+
+.recipe-panel {
+  flex: 0 0 36%;
+  max-width: 480px;
+  min-width: 320px;
+  overflow-y: auto;
+  border-right: 1px solid var(--color-border);
+  padding: 16px;
+  background: var(--color-white);
+}
+
+.recipe-panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.recipe-panel-header h2 {
+  margin: 0 0 4px;
+  color: var(--color-primary);
+  font-size: 18px;
+}
+
+.recipe-active-label {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-gray-placeholder);
+}
+
+.recipe-panel-header-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recipe-form .settings-section {
+  margin: 8px 0;
+}
+
+.radio-group {
+  border: none;
+  padding: 6px 16px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.radio-group legend {
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-primary);
+  margin-bottom: 2px;
+}
+
+.radio-group label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.waterfall-panel {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-y: auto;
+  background: #f4f7fb;
+  padding: 16px 24px;
+}
+
+.waterfall-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.waterfall-header h3 {
+  margin: 0;
+  color: var(--color-primary);
+}
+
+.waterfall-status {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+.waterfall-status.is-warn {
+  color: var(--color-danger);
+}
+
+.waterfall-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.waterfall-card {
+  margin: 0;
+  background: var(--color-white);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.waterfall-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #0a1628;
+}
+
+.waterfall-card figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.waterfall-step-name {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.waterfall-step-time {
+  color: var(--color-gray-placeholder);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Reçeteyi Kaydet modalı */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 22, 40, 0.55);
+  padding: 16px;
+}
+
+.modal-box {
+  width: min(420px, 100%);
+  background: var(--color-white);
+  border-radius: 8px;
+  padding: 20px;
+  box-shadow: 0 12px 32px rgba(11, 79, 158, 0.25);
+}
+
+.modal-box h3 {
+  margin: 0 0 12px;
+  color: var(--color-primary);
+}
+
+.modal-box .settings-field {
+  padding: 0 0 12px;
+}
+
 .hidden {
   display: none !important;
 }
 
 /* Responsive */
+@media (max-width: 1000px) {
+  .navbar {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 10px 16px;
+    row-gap: 8px;
+  }
+
+  .navbar-title {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  .navbar-actions {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+
+  .recipe-layout {
+    flex-direction: column;
+    height: auto;
+  }
+
+  .recipe-panel {
+    flex: none;
+    max-width: none;
+    min-width: 0;
+    border-right: none;
+    border-bottom: 1px solid var(--color-border);
+  }
+}
+
 @media (max-width: 800px) {
   .calibration-layout,
   .manual-layout {

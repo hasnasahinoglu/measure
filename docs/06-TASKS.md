@@ -92,3 +92,53 @@
 > 4K ham çözünürlükte yapılıyor — `pixels_per_mm` sıfırlandı, kullanıcının
 > gerçek donanımda **yeniden kalibrasyon** yapması gerekiyor (Milestone 9 uçtan
 > uca doğrulama adımlarıyla birlikte).
+
+## Milestone 11 — Operatör (Endüstriyel HMI) Arayüzüne Geçiş
+
+> Gerekçe: "Geliştirici" arayüzünden operatörün doğrudan kullanacağı bir Endüstriyel
+> HMI'a geçiş. Dört adım: (1) fotoğraf-üstü akıllı ölçüm etiketleri, (2) sadeleştirilmiş
+> Ayarlar + bağımsız Kalibrasyon sayfası + UX iyileştirmeleri, (3) JSON tabanlı Reçete
+> (Recipe) altyapısı ve CRUD, (4) yeni "Reçete / Pipeline" split-screen sayfası + Şelale
+> (Waterfall) debug görselleştirici. Detaylar: `02-ARCHITECTURE.md` §5/§8/§9,
+> `04-CV_PIPELINE.md` §8/§9, `05-UI_SPEC.md` §1-3c, `03-API_SPEC.md` §6-7.
+>
+> **Kritik mimari karar — `pixels_per_mm` reçeteye dahildir:** Endüstriyel kameralarda
+> optik perspektif (paraksiyel) hatası nedeniyle farklı kalınlık/boydaki parçalar farklı
+> piksel/mm oranına sahiptir. Bu yüzden `pixels_per_mm` **global/tek** bir değer değildir;
+> her Reçete kendi `pixels_per_mm` + `reference_object` + `reference_real_diameter_mm`
+> üçlüsünü taşır ve reçete aktifleştirildiğinde bu üçlü `cv_pipeline` ile birlikte **tek
+> adımda** canlı `config.json`'a yazılır — operatörden yeniden kalibrasyon istenmez
+> (`04-CV_PIPELINE.md` §6.1, `02-ARCHITECTURE.md` §8).
+
+### ADIM 1 — Akıllı Ölçüm Çizimleri (Text Çakışmasını Önle)
+- [x] `cv_pipeline.py`: `plan_label_placements` — anchor etrafında halka halka aday konum tarama + bounding-box çakışma testi ile çakışmasız etiket yerleşimi; hiçbir aday tam boş değilse en az çakışanı seçer (algoritma her zaman sonlanır) (`04-CV_PIPELINE.md` §8).
+- [x] `cv_pipeline.py`: `annotate_measurements(frame, measurements, unit)` — etiketleri artık sadece yan panele değil, doğrudan fotoğrafın üzerine basar; ASCII-güvenli kısaltmalar (`D`, `L`, `mm`/`cm`/`in`) kullanılır (Hershey fontları Türkçe karakter basmadığı için).
+- [x] `routers/measurement.py`: `annotate_measurements` çağrısına `unit` parametresi eklendi.
+- [x] Testler: `test_label_placements_do_not_overlap`, `test_label_text_falls_back_to_px_when_uncalibrated`, `test_annotate_measurements_smoke`.
+
+### ADIM 2 — Operatör Dostu UI Temizliği ve Kalibrasyon
+- [x] Frontend: `index.html` Ayarlar paneli sadeleştirildi — `device_index`, `capture_backend`, `server.*`, `manual_measure.*` ve tüm `cv_pipeline` alanları kaldırıldı (yalnızca `config.json`'da kalır); kalan üç bölüm: Genel (birim), Kamera Kalitesi, Ölçüm (Burst) (`05-UI_SPEC.md` §2).
+- [x] Frontend: Kalibrasyon, Ayarlar panelinden çıkarılıp navbar'daki bağımsız `Kalibrasyon` sayfasına taşındı (`05-UI_SPEC.md` §3).
+- [x] Frontend: `calibration.js`/`index.html` — "Referans Nesne İsmi" serbest metin input'u (`1 TL` hardcode kaldırıldı), "Daire Çapı (px)" için doğrudan sayısal input, konum pedi butonları için `attachLongPress` (pointerdown + `setInterval`) ile basılı-tutarak sürekli hareket.
+- [x] Backend: `calibration_service.py`/`schemas.py` — `reference_object` alanı `POST /api/calibration/set` request/response ve `GET /api/calibration/status`'a eklendi; varsayılan `"1 TL"` (hardcode değil, `config.json`'dan) (`03-API_SPEC.md` §2).
+
+### ADIM 3 — Cisim/Reçete Yönetimi (Altyapı ve CRUD)
+- [x] Backend: `recipes_loader.py` (atomik `recipes.json` okuma/yazma) + `services/recipe_service.py` (`list/create/overwrite/delete/activate`, `RecipeNotFoundError`/`RecipeAlreadyExistsError`) + `routers/recipes.py` (`GET/POST /api/recipes`, `PUT/DELETE /api/recipes/{name}`, `POST /api/recipes/{name}/activate`) (`03-API_SPEC.md` §6, `02-ARCHITECTURE.md` §8).
+- [x] Backend: `calibration_service.apply_recipe_calibration()` — reçete aktivasyonunda `pixels_per_mm`/`reference_object`/`reference_real_diameter_mm`'i `settings_service`'in salt-okunur kısıtlamasını atlayarak doğrudan `config.json`'a yazar.
+- [x] Backend: `schemas.py` — `RecipeModel`, `RecipeCreateRequest`, `RecipeSavePayload`, `RecipeListResponse`, `RecipeActivateResponse`.
+- [x] Frontend: Navbar'a "Aktif Cisim/Reçete" dropdown'u + CRUD butonları (`Yeni / Farklı Kaydet`, `Kaydet (Üzerine Yaz)`, `Sil`) eklendi; seçim değişince tüm formlar sayfa yenilenmeden güncellenir (`recipes.js`: `activateRecipe`, `applyFullConfigEverywhere`) (`05-UI_SPEC.md` §1).
+- [x] Frontend: "Yeni / Farklı Kaydet" modalı (`recipe-save-dialog`) — o anki canlı `pixels_per_mm` + `cv_pipeline` reçeteye "mühürlenir" (`buildRecipeSavePayload`) (`05-UI_SPEC.md` §3c).
+- [x] Testler: `test_recipes_api.py` — create/list/activate/overwrite/delete + hata durumları (404/409).
+
+### ADIM 4 — Yeni "Reçete / Pipeline" Sayfası ve Şelale (Waterfall) Görselleştirici
+- [x] Backend: `cv_pipeline.py` — `preprocess` granüler adımlara bölündü (`to_grayscale`, `apply_clahe`, `apply_blur`, `apply_threshold`, `apply_canny_overlay`, `apply_invert`, `apply_morphology`); `build_waterfall()` bu adımları sırayla çalıştırıp her adımın görüntüsünü + süresini (`time_ms`) döner, kontur bulunamazsa `detected=False` ile kısmi sonuç döner (hata fırlatmaz) (`04-CV_PIPELINE.md` §9).
+- [x] Backend: `services/pipeline_debug_state.py` (bellek-içi TEK 4K test karesi) + `routers/pipeline_debug.py` (`POST /api/debug-pipeline/capture`, `POST /api/debug-pipeline` — küçültülmüş/JPEG-optimize base64 adım görüntüleri) (`03-API_SPEC.md` §7).
+- [x] Backend: `schemas.py` — `PipelineDebugConfig`, `PipelineDebugRequest`, `PipelineDebugStep`, `PipelineDebugResponse`, `PipelineDebugCaptureResponse`; `config_defaults.py`/`config.json`'a `pipeline_debug` (`preview_width_px`, `preview_jpeg_quality`) bölümü eklendi; `settings_service._TOP_LEVEL`'e eklendi.
+- [x] Frontend: `index.html`'de `Ayarlar → Gelişmiş CV Pipeline` tamamen kaldırıldı; navbar'a "Reçete / Pipeline" sayfası eklendi — sol kolon (%30-40) CV pipeline formu **işlem sırasına göre** (Ön İşleme → Eşikleme → Morfoloji → Kontur Tespiti) ve mutually-exclusive radio-group (`threshold_method`) + koşullu görünürlük (`data-show-if`/`data-show-if-value`); sağ kolon (%60-70) kaydırılabilir Şelale kartları (`05-UI_SPEC.md` §3b).
+- [x] Frontend: `recipes.js` — debounce ile `POST /api/debug-pipeline` tetikleme (`schedulePipelineDebugRun`), şelale render (`renderWaterfall`), test karesi yakalama (`captureNewTestFrame`).
+- [x] Testler: `test_pipeline_debug_api.py` — capture + debug (kalibreli/kalibresiz/kontursuz) senaryoları; `test_cv_pipeline.py`'e `test_build_waterfall_*` eklendi.
+
+### Dokümantasyon ve Testler
+- [x] Dokümanlar güncellendi: `02-ARCHITECTURE.md` (§5/§8/§9, klasör yapısı, `config.json` şeması), `03-API_SPEC.md` (§2 `reference_object`, §3 `pipeline_debug`, yeni §6 Reçete, yeni §7 Pipeline Debug, §8 hata kodları), `04-CV_PIPELINE.md` (§6.1 gerekçe, yeni §8 Akıllı Etiket Yerleşimi, yeni §9 Şelale), `05-UI_SPEC.md` (§1-3c tamamen yeniden yazıldı).
+- [x] Backend testleri: `pytest` tüm modüller yeşil (mevcut + yeni `test_recipes_api.py`, `test_pipeline_debug_api.py`, güncellenmiş `test_cv_pipeline.py`/`test_settings_api.py`).
+- [~] Frontend JS dosyaları sözdizimi (`node --check`) ile doğrulandı; gerçek donanımda uçtan uca operatör testi (Reçete geçişi, kalibrasyon UX, şelale performansı) bekliyor.

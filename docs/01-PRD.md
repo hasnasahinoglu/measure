@@ -14,10 +14,14 @@ Tepeden bakan sabit bir kamera altına konan metal disklerin (ve genel olarak ze
 - Backend: Python FastAPI, kameraya doğrudan bağlı (USB/CSI), modüler router yapısı.
 - Frontend: HTML/CSS/JS, mavi-beyaz resmi tema, navbar başlığı "Kumpas".
 - **Mimari — "Vizör + Burst Ölçüm"** (bkz. `02-ARCHITECTURE.md`): canlı akış sadece düşük çözünürlüklü bir vizördür (CV yok); ölçüm yalnızca kullanıcı "Ölç" butonuna bastığında, art arda yakalanan birkaç (burst) ham/4K kareden medyan alınarak üretilir. Eski "Canlı Mod / Foto Mod" ayrımı kaldırılmıştır.
-- Referans kalibrasyon: 1 TL üzerinden piksel/mm oranı çıkarma; yakalanan bir fotoğraf üzerinden yapılır (canlı vizör üzerinden değil).
+- Referans kalibrasyon: operatörün seçtiği bir referans nesne (ör. 1 TL, bir somun…) üzerinden piksel/mm oranı çıkarma; yakalanan bir fotoğraf üzerinden yapılır (canlı vizör üzerinden değil). Referans nesnenin ismi ve gerçek boyutu serbestçe girilebilir — kodda hardcode bir isim yoktur.
 - Otomatik dış/iç kontur ölçümü, "Ölç" ile tetiklenen burst ölçüm sonucunda annotated fotoğraf + sayısal değerler olarak gösterilir.
 - Manuel iki nokta arası mesafe ölçümü ("Ölçüm Yap" ekranı), snap/hizalama yardımcılarıyla.
-- Ayarlar: ölçü birimi (mm/cm/inç), burst ölçüm parametreleri (kare sayısı, yakalama aralığı, min. geçerli kare).
+- Ayarlar: ölçü birimi (mm/cm/inç), kamera kalitesi, burst ölçüm parametreleri (kare sayısı, yakalama aralığı, min. geçerli kare) — operatörün kafasını karıştıracak donanım/sunucu ayarları arayüzden kaldırılmıştır (bkz. `05-UI_SPEC.md` §2).
+- Kalibrasyon, Ayarlar'dan bağımsız kendi sayfasındadır; referans nesne ismi serbestçe girilebilir, referans çapı doğrudan sayısal olarak yazılabilir, konum butonları basılı tutularak sürekli hareket ettirilebilir (`05-UI_SPEC.md` §3).
+- **Reçete (Recipe) yönetimi:** Farklı cisimler için CV pipeline ayarları + kalibrasyon oranı (`pixels_per_mm`) `recipes.json` içinde profil olarak saklanır; navbar'daki dropdown'dan seçilince tüm ayarlar anında (sayfa yenilenmeden) uygulanır, CRUD (Yeni/Farklı Kaydet, Kaydet, Sil) navbar'dan yapılır (`02-ARCHITECTURE.md` §8).
+- **Reçete / Pipeline sayfası:** CV pipeline ayarlarının işlem sırasına göre düzenlendiği, değişiklikleri anında bir "Şelale (Waterfall)" önizlemesinde gösteren split-screen bir tuning sayfası (`02-ARCHITECTURE.md` §9, `05-UI_SPEC.md` §3b).
+- Ölçüm etiketleri (çap/uzunluk) doğrudan sonuç fotoğrafının üzerine, çakışmayı önleyen akıllı bir yerleşim algoritmasıyla basılır (`04-CV_PIPELINE.md` §8).
 
 ## 4. Kapsam Dışı (Bu sürümde yok)
 - Ölçüm geçmişi / veritabanı kaydı — **kasıtlı olarak yok**, sadece anlık gösterim.
@@ -30,8 +34,8 @@ Tepeden bakan sabit bir kamera altına konan metal disklerin (ve genel olarak ze
 | # | Gereksinim |
 |---|---|
 | F1 | Sistem, backend'e bağlı kameradan düşük çözünürlüklü bir **vizör** görüntüsü alıp frontend'e stream edebilmeli (CV işlemi içermez, sadece kadraj içindir). |
-| F2 | Kullanıcı, Ayarlar > Referans Ayarla ile 1 TL üzerinden piksel/mm kalibrasyonu yapabilmeli; kalibrasyon yakalanan bir fotoğraf üzerinden yapılmalı (vizörden değil). |
-| F3 | Kalibrasyon ekranında, yakalanan fotoğraf üzerinde bir referans çemberi olmalı, sağdaki oklarla çapı ve konumu değiştirilebilmeli, gerçek boyut girişi (varsayılan 26,15 mm) ve birim seçimi yapılabilmeli. |
+| F2 | Kullanıcı, navbar'daki bağımsız **Kalibrasyon** sayfasından, kendi belirlediği bir referans nesne (varsayılan öneri 1 TL) üzerinden piksel/mm kalibrasyonu yapabilmeli; kalibrasyon yakalanan bir fotoğraf üzerinden yapılmalı (vizörden değil). |
+| F3 | Kalibrasyon ekranında, yakalanan fotoğraf üzerinde bir referans çemberi olmalı; çapı hem +/− butonlarıyla hem doğrudan sayısal girişle, konumu hem ok/pedle hem **basılı tutarak sürekli hareketle** değiştirilebilmeli; referans nesne ismi serbest metin, gerçek boyut girişi (varsayılan 26,15 mm) ve birim seçimi yapılabilmeli. |
 | F4 | Kalibrasyon onaylandığında piksel/mm oranı hesaplanıp sistem konfigürasyonuna kaydedilmeli. |
 | F5 | Kullanıcı "Ölç" butonuna bastığında, birkaç (burst) ham/4K kare yakalanıp her biri bağımsız işlenerek dış ve iç konturlar tespit edilmeli, sonuçların medyanı alınmalı. |
 | F6 | Tespit edilen kontur çemberse: merkez noktası + çap, ölçüm sonucu fotoğrafında ve değer listesinde gösterilmeli. |
@@ -44,6 +48,10 @@ Tepeden bakan sabit bir kamera altına konan metal disklerin (ve genel olarak ze
 | F13 | Manuel ölçüm ekranında orijine ve yatay/dikey eksene snap desteği olmalı. |
 | F14 | Manuel ölçüm ekranından ESC ile ana (vizör) görünüme dönülebilmeli. |
 | F15 | Sistem, farklı istemci sistemlerden (CORS destekli) API isteklerini kabul edebilmeli. |
+| F16 | Ölçüm sonucu fotoğrafındaki etiketler (çap/uzunluk) birbirinin üzerine binmemeli; çakışma riski varsa otomatik olarak kaydırılmalı. |
+| F17 | Kullanıcı, farklı cisimler için CV pipeline ayarları + kalibrasyon oranını bir **Reçete** olarak kaydedip (Yeni/Farklı Kaydet, Kaydet, Sil) navbar'daki dropdown'dan seçerek anında (sayfa yenilenmeden) etkinleştirebilmeli; etkinleştirme kalibrasyonu da (`pixels_per_mm`) birlikte uygulamalı, yeniden kalibrasyon istenmemeli. |
+| F18 | Kullanıcı, "Reçete / Pipeline" sayfasında CV ayarlarını değiştirirken, sağ tarafta pipeline'ın her adımının çıktısını (ve süresini) gösteren bir "Şelale" önizlemesi görebilmeli; bu değişiklikler kaydedilmeden `config.json`'a yazılmamalı. |
+| F19 | Ayarlar sayfası, sadece operatörün anlayabileceği/COLD-restart gerektirmeyen alanları (birim, kamera kalitesi, burst parametreleri) göstermeli; donanım/sunucu ayarları ve CV pipeline arayüzden kaldırılmalı. |
 
 ## 6. Fonksiyonel Olmayan Gereksinimler
 - **Performans:** Vizör akışı yavaş donanımda bile akıcı olmalı (CV içermediği için); burst ölçüm birkaç saniye içinde (N kare yakalama + işleme) sonuç dönmeli.
@@ -58,6 +66,6 @@ Tepeden bakan sabit bir kamera altına konan metal disklerin (ve genel olarak ze
 
 ## 8. Varsayımlar
 - Zemin rengi, ölçülecek metal disklerle yeterli kontrastı sağlayacak şekilde operatör tarafından seçilmiştir (ör. koyu zemin + parlak metal).
-- Kamera açısı tam dikey (nadir) kabul edilir; perspektif bozulması ihmal edilebilir düzeydedir.
+- Kamera açısı tam dikey (nadir) kabul edilir; **açısal** perspektif bozulması (kameranın eğik durmasından kaynaklanan) ihmal edilebilir düzeydedir. Bu, farklı kalınlıktaki nesnelerin kameraya farklı **çalışma mesafesinde** durmasından kaynaklanan büyütme (paraksiyel ölçek) farkıyla **çelişmez** — o etki gerçektir ve tam olarak bu nedenle `pixels_per_mm` global değil, her Reçete'ye özeldir (bkz. F17, `04-CV_PIPELINE.md` §6.1).
 - Tek seferde kamera görüş alanında bir adet ölçülecek nesne bulunur (çoklu nesne tespiti bu sürümün kapsamı dışındadır; mimari buna ileride izin verecek şekilde tasarlanır ama UI tek nesneye göre optimize edilir).
-- "Ölçüm geçmişi yok" kararı, kalibrasyon oranı ve kullanıcı ayarları gibi *sistem konfigürasyonunu* kapsamaz; bunlar `config.json` içinde saklanabilir.
+- "Ölçüm geçmişi yok" kararı, kalibrasyon oranı ve kullanıcı ayarları gibi *sistem konfigürasyonunu* kapsamaz; bunlar `config.json` (canlı ayarlar) ve `recipes.json` (kaydedilmiş cisim profilleri) içinde saklanabilir — ikisi de bir ölçüm/işlem geçmişi değildir.

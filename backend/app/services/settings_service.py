@@ -27,6 +27,7 @@ _TOP_LEVEL = frozenset(
         "measurement",
         "manual_measure",
         "settings",
+        "pipeline_debug",
     }
 )
 

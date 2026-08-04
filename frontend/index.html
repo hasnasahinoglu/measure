@@ -19,7 +19,20 @@
   <header id="navbar" class="navbar">
     <button id="settings-toggle" class="icon-button" aria-label="Ayarlar" title="Ayarlar">☰</button>
     <h1 class="navbar-title">Kumpas</h1>
-    <div class="navbar-spacer" aria-hidden="true"></div>
+    <nav class="navbar-actions" aria-label="Reçete ve Kalibrasyon">
+      <button type="button" id="nav-calibration-btn" class="navbar-nav-btn">Kalibrasyon</button>
+      <button type="button" id="nav-recipe-page-btn" class="navbar-nav-btn">Reçete / Pipeline</button>
+      <div class="recipe-switcher">
+        <select id="navbar-recipe-select" class="recipe-select" aria-label="Aktif Cisim / Reçete">
+          <option value="">— Reçete Seçilmedi —</option>
+        </select>
+        <div class="recipe-crud">
+          <button type="button" id="recipe-save-as-btn" class="navbar-btn" title="Yeni Ekle / Farklı Kaydet">Yeni / Farklı Kaydet</button>
+          <button type="button" id="recipe-save-btn" class="navbar-btn" title="Kaydet (Üzerine Yaz)" disabled>Kaydet</button>
+          <button type="button" id="recipe-delete-btn" class="navbar-btn navbar-btn-danger" title="Sil" disabled>Sil</button>
+        </div>
+      </div>
+    </nav>
   </header>
 
   <aside id="settings-panel" class="settings-panel hidden">
@@ -27,9 +40,6 @@
       <strong>Ayarlar</strong>
       <button type="button" id="settings-panel-close" class="icon-button settings-close" aria-label="Kapat">×</button>
     </div>
-    <button type="button" id="btn-reference-setup" class="settings-item">
-      Referans Ayarla
-    </button>
 
     <form id="settings-form" class="settings-form">
       <details class="settings-section" open>
@@ -43,19 +53,8 @@
         </label>
       </details>
 
-      <details class="settings-section">
-        <summary>Kamera</summary>
-        <label class="settings-field"><span>Cihaz (index veya video yolu)</span>
-          <input type="text" data-path="camera.device_index" />
-        </label>
-        <label class="settings-field"><span>Capture Backend</span>
-          <select data-path="camera.capture_backend">
-            <option value="auto">auto</option>
-            <option value="dshow">dshow</option>
-            <option value="msmf">msmf</option>
-            <option value="v4l2">v4l2</option>
-          </select>
-        </label>
+      <details class="settings-section" open>
+        <summary>Kamera Kalitesi</summary>
         <p class="settings-note">Yakalama (burst ölçüm / kalibrasyon) — ham/tam çözünürlük, ör. 4K.</p>
         <label class="settings-field"><span>Yakalama genişliği</span><input type="number" data-path="camera.capture_width" min="160" /></label>
         <label class="settings-field"><span>Yakalama yüksekliği</span><input type="number" data-path="camera.capture_height" min="120" /></label>
@@ -69,18 +68,7 @@
         <p class="settings-note">Kamera alanları kaydedilince servis yeniden bağlanır.</p>
       </details>
 
-      <details class="settings-section">
-        <summary>Kalibrasyon (UI)</summary>
-        <label class="settings-field"><span>Referans nesne</span><input type="text" data-path="calibration.reference_object" /></label>
-        <label class="settings-field"><span>Referans çap (mm)</span><input type="number" data-path="calibration.reference_real_diameter_mm" min="0.01" step="0.01" /></label>
-        <label class="settings-field"><span>Çember başlangıç çapı (px)</span><input type="number" data-path="calibration.ui_circle_diameter_px" min="1" /></label>
-        <label class="settings-field"><span>Çember adımı (px)</span><input type="number" data-path="calibration.ui_circle_step_px" min="0.1" step="0.1" /></label>
-        <label class="settings-field"><span>Çember hareket adımı (px)</span><input type="number" data-path="calibration.ui_circle_move_step_px" min="0.1" step="0.1" /></label>
-        <label class="settings-field"><span>pixels_per_mm (salt okunur)</span><input type="text" id="settings-ppm-ro" readonly /></label>
-        <label class="settings-field"><span>Son kalibrasyon (salt okunur)</span><input type="text" id="settings-cal-at-ro" readonly /></label>
-      </details>
-
-      <details class="settings-section">
+      <details class="settings-section" open>
         <summary>Ölçüm (Burst)</summary>
         <label class="settings-field"><span>Kare sayısı</span><input type="number" data-path="measurement.burst_frame_count" min="1" max="10" /></label>
         <label class="settings-field"><span>Yakalama aralığı (ms)</span><input type="number" data-path="measurement.burst_capture_interval_ms" min="0" /></label>
@@ -88,55 +76,11 @@
         <p class="settings-note">"Ölç" butonuna basılınca N kare 4K'da yakalanır, her biri bağımsız ölçülür, medyan alınır (outlier otomatik elenir).</p>
       </details>
 
-      <details class="settings-section">
-        <summary>Manuel Ölçüm</summary>
-        <label class="settings-field"><span>Orijin snap (px)</span><input type="number" data-path="manual_measure.snap_origin_tolerance_px" min="0" /></label>
-        <label class="settings-field"><span>Eksen snap (°)</span><input type="number" data-path="manual_measure.snap_axis_tolerance_deg" min="0" step="0.1" /></label>
-        <label class="settings-field"><span>Silgi isabet (px)</span><input type="number" data-path="manual_measure.line_hit_tolerance_px" min="1" /></label>
-      </details>
-
-      <details class="settings-section">
-        <summary>Sunucu</summary>
-        <label class="settings-field"><span>Host</span><input type="text" data-path="server.host" /></label>
-        <label class="settings-field"><span>Port</span><input type="number" data-path="server.port" min="1" max="65535" /></label>
-        <label class="settings-field"><span>Allowed origins (virgülle)</span><input type="text" data-path="server.allowed_origins" data-type="csv" /></label>
-        <p class="settings-note">Sunucu değişiklikleri process yeniden başlatılınca uygulanır.</p>
-      </details>
-
-      <details class="settings-section settings-advanced">
-        <summary>Gelişmiş — CV Pipeline</summary>
-        <label class="settings-field"><span>circularity_threshold</span><input type="number" data-path="cv_pipeline.circularity_threshold" min="0" max="1" step="0.01" /></label>
-        <label class="settings-field"><span>approx_epsilon_ratio</span><input type="number" data-path="cv_pipeline.approx_epsilon_ratio" min="0.0001" max="0.5" step="0.001" /></label>
-        <label class="settings-field"><span>min_contour_area</span><input type="number" data-path="cv_pipeline.min_contour_area" min="0" /></label>
-        <label class="settings-field"><span>max_contour_area (0=kapalı)</span><input type="number" data-path="cv_pipeline.max_contour_area" min="0" /></label>
-        <label class="settings-field"><span>min_edge_length_px</span><input type="number" data-path="cv_pipeline.min_edge_length_px" min="0" /></label>
-        <label class="settings-field"><span>gaussian_blur_ksize</span><input type="number" data-path="cv_pipeline.gaussian_blur_ksize" min="1" /></label>
-        <label class="settings-field"><span>morph_kernel_size</span><input type="number" data-path="cv_pipeline.morph_kernel_size" min="1" /></label>
-        <label class="settings-field"><span>morph_close_iterations</span><input type="number" data-path="cv_pipeline.morph_close_iterations" min="1" /></label>
-        <label class="settings-field"><span>threshold_method</span>
-          <select data-path="cv_pipeline.threshold_method">
-            <option value="otsu">otsu</option>
-            <option value="adaptive">adaptive</option>
-          </select>
-        </label>
-        <label class="settings-field"><span>adaptive_block_size</span><input type="number" data-path="cv_pipeline.adaptive_block_size" min="3" /></label>
-        <label class="settings-field"><span>adaptive_c</span><input type="number" data-path="cv_pipeline.adaptive_c" step="0.1" /></label>
-        <label class="settings-check"><input type="checkbox" data-path="cv_pipeline.use_canny" /> use_canny</label>
-        <label class="settings-field"><span>canny_low</span><input type="number" data-path="cv_pipeline.canny_low" min="0" /></label>
-        <label class="settings-field"><span>canny_high</span><input type="number" data-path="cv_pipeline.canny_high" min="0" /></label>
-        <label class="settings-check"><input type="checkbox" data-path="cv_pipeline.invert_binary" /> invert_binary</label>
-        <label class="settings-check"><input type="checkbox" data-path="cv_pipeline.use_clahe" /> use_clahe</label>
-        <label class="settings-field"><span>clahe_clip_limit</span><input type="number" data-path="cv_pipeline.clahe_clip_limit" min="0.1" step="0.1" /></label>
-        <label class="settings-field"><span>clahe_tile_grid</span><input type="number" data-path="cv_pipeline.clahe_tile_grid" min="2" /></label>
-        <label class="settings-check"><input type="checkbox" data-path="cv_pipeline.exclude_border_contours" /> exclude_border_contours</label>
-        <label class="settings-field"><span>border_margin_px</span><input type="number" data-path="cv_pipeline.border_margin_px" min="0" /></label>
-        <label class="settings-field"><span>object_selection</span>
-          <select data-path="cv_pipeline.object_selection">
-            <option value="largest">largest</option>
-            <option value="all">all</option>
-          </select>
-        </label>
-      </details>
+      <p class="settings-note">
+        Donanım (kamera cihazı/backend), sunucu (host/port) ve manuel ölçüm hassasiyet
+        ayarları artık burada değil — sadece <code>config.json</code> içinde değiştirilir.
+        CV Pipeline ayarları için üstteki <strong>Reçete / Pipeline</strong> sekmesini kullanın.
+      </p>
 
       <div class="settings-actions">
         <button type="submit" class="primary-button" id="settings-save">Kaydet</button>
@@ -158,14 +102,23 @@
       </div>
       <aside class="calibration-sidebar">
         <button type="button" id="cal-recapture" class="secondary-button">Yeniden Çek</button>
+
+        <label class="settings-field cal-reference-name-field">
+          <span>Referans Nesne İsmi</span>
+          <input type="text" id="cal-reference-name" placeholder="ör. 1 TL, M8 Somun" />
+        </label>
+
         <div class="diameter-controls">
-          <span class="controls-label">Çap</span>
-          <button type="button" id="cal-diameter-up" class="diameter-btn" aria-label="Çapı büyüt">+</button>
-          <button type="button" id="cal-diameter-down" class="diameter-btn" aria-label="Çapı küçült">−</button>
-          <p class="diameter-readout">Çap: <span id="cal-diameter-value">300</span> px</p>
+          <span class="controls-label">Daire Çapı (px)</span>
+          <div class="diameter-row">
+            <button type="button" id="cal-diameter-down" class="diameter-btn" aria-label="Çapı küçült">−</button>
+            <input type="number" id="cal-diameter-value" class="diameter-input" min="1" step="1" value="300" inputmode="numeric" />
+            <button type="button" id="cal-diameter-up" class="diameter-btn" aria-label="Çapı büyüt">+</button>
+          </div>
         </div>
+
         <div class="position-controls" role="group" aria-label="Çember konumu">
-          <span class="controls-label">Konum</span>
+          <span class="controls-label">Konum (basılı tutarak sürekli hareket)</span>
           <div class="position-pad">
             <button type="button" id="cal-move-up" class="diameter-btn" aria-label="Yukarı">▲</button>
             <div class="position-mid-row">
@@ -175,6 +128,7 @@
             <button type="button" id="cal-move-down" class="diameter-btn" aria-label="Aşağı">▼</button>
           </div>
         </div>
+
         <div class="real-size-row">
           <input
             type="text"
@@ -193,6 +147,83 @@
         <button type="button" id="cal-confirm" class="primary-button">Kalibrasyonu Onayla</button>
         <button type="button" id="cal-cancel" class="secondary-button">İptal</button>
       </aside>
+    </div>
+  </section>
+
+  <section id="recipe-screen" class="screen recipe-screen hidden">
+    <div class="recipe-layout">
+      <aside class="recipe-panel">
+        <div class="recipe-panel-header">
+          <div>
+            <h2>Reçete / Pipeline</h2>
+            <p class="recipe-active-label">Aktif: <strong id="recipe-screen-active-label">— (kaydedilmemiş) —</strong></p>
+          </div>
+          <div class="recipe-panel-header-actions">
+            <button type="button" id="recipe-capture-test-frame" class="secondary-button">Yeni Test Karesi Çek</button>
+            <button type="button" id="recipe-screen-close" class="secondary-button">Canlı Ekrana Dön</button>
+          </div>
+        </div>
+        <p class="settings-note">
+          Buradaki değişiklikler anında sağdaki şelalede önizlenir. Kalıcı olması için
+          üstteki <strong>Kaydet</strong> veya <strong>Yeni / Farklı Kaydet</strong> butonunu kullanın.
+        </p>
+
+        <form id="recipe-pipeline-form" class="settings-form recipe-form">
+          <details class="settings-section" open>
+            <summary>1. Ön İşleme</summary>
+            <label class="settings-check"><input type="checkbox" data-path="cv_pipeline.use_clahe" /> CLAHE kullan (parlama/gölge dengeleme)</label>
+            <label class="settings-field cv-conditional" data-show-if="cv_pipeline.use_clahe"><span>clahe_clip_limit</span><input type="number" data-path="cv_pipeline.clahe_clip_limit" min="0.1" step="0.1" /></label>
+            <label class="settings-field cv-conditional" data-show-if="cv_pipeline.use_clahe"><span>clahe_tile_grid</span><input type="number" data-path="cv_pipeline.clahe_tile_grid" min="2" /></label>
+            <label class="settings-field"><span>gaussian_blur_ksize (tek sayı)</span><input type="number" data-path="cv_pipeline.gaussian_blur_ksize" min="1" max="51" step="2" /></label>
+          </details>
+
+          <details class="settings-section" open>
+            <summary>2. Eşikleme (Threshold)</summary>
+            <fieldset class="settings-fieldset radio-group">
+              <legend>Eşikleme Tipi (birbirini dışlar)</legend>
+              <label><input type="radio" name="threshold_method" data-path="cv_pipeline.threshold_method" value="otsu" /> Otsu (otomatik)</label>
+              <label><input type="radio" name="threshold_method" data-path="cv_pipeline.threshold_method" value="adaptive" /> Adaptive (yerel)</label>
+            </fieldset>
+            <label class="settings-field cv-conditional" data-show-if-value="cv_pipeline.threshold_method=adaptive"><span>adaptive_block_size (tek sayı)</span><input type="number" data-path="cv_pipeline.adaptive_block_size" min="3" max="99" step="2" /></label>
+            <label class="settings-field cv-conditional" data-show-if-value="cv_pipeline.threshold_method=adaptive"><span>adaptive_c</span><input type="number" data-path="cv_pipeline.adaptive_c" step="0.1" /></label>
+            <label class="settings-check"><input type="checkbox" data-path="cv_pipeline.use_canny" /> Canny kenar tespiti ekle (eşiklemeye EK)</label>
+            <label class="settings-field cv-conditional" data-show-if="cv_pipeline.use_canny"><span>canny_low</span><input type="number" data-path="cv_pipeline.canny_low" min="0" /></label>
+            <label class="settings-field cv-conditional" data-show-if="cv_pipeline.use_canny"><span>canny_high</span><input type="number" data-path="cv_pipeline.canny_high" min="0" /></label>
+            <label class="settings-check"><input type="checkbox" data-path="cv_pipeline.invert_binary" /> Zemin/nesne rengini ters çevir</label>
+          </details>
+
+          <details class="settings-section" open>
+            <summary>3. Morfoloji</summary>
+            <label class="settings-field"><span>morph_kernel_size</span><input type="number" data-path="cv_pipeline.morph_kernel_size" min="1" max="51" /></label>
+            <label class="settings-field"><span>morph_close_iterations</span><input type="number" data-path="cv_pipeline.morph_close_iterations" min="1" max="20" /></label>
+          </details>
+
+          <details class="settings-section" open>
+            <summary>4. Kontur Tespiti</summary>
+            <label class="settings-field"><span>circularity_threshold</span><input type="number" data-path="cv_pipeline.circularity_threshold" min="0" max="1" step="0.01" /></label>
+            <label class="settings-field"><span>approx_epsilon_ratio</span><input type="number" data-path="cv_pipeline.approx_epsilon_ratio" min="0.0001" max="0.5" step="0.001" /></label>
+            <label class="settings-field"><span>min_contour_area</span><input type="number" data-path="cv_pipeline.min_contour_area" min="0" /></label>
+            <label class="settings-field"><span>max_contour_area (0=kapalı)</span><input type="number" data-path="cv_pipeline.max_contour_area" min="0" /></label>
+            <label class="settings-field"><span>min_edge_length_px</span><input type="number" data-path="cv_pipeline.min_edge_length_px" min="0" /></label>
+            <label class="settings-check"><input type="checkbox" data-path="cv_pipeline.exclude_border_contours" /> Kenara yapışık konturları hariç tut</label>
+            <label class="settings-field cv-conditional" data-show-if="cv_pipeline.exclude_border_contours"><span>border_margin_px</span><input type="number" data-path="cv_pipeline.border_margin_px" min="0" max="200" /></label>
+            <label class="settings-field"><span>object_selection</span>
+              <select data-path="cv_pipeline.object_selection">
+                <option value="largest">largest</option>
+                <option value="all">all</option>
+              </select>
+            </label>
+          </details>
+        </form>
+      </aside>
+
+      <section class="waterfall-panel">
+        <div class="waterfall-header">
+          <h3>Şelale (Waterfall) Önizleme</h3>
+          <span id="waterfall-status" class="waterfall-status"></span>
+        </div>
+        <div id="waterfall-stack" class="waterfall-stack"></div>
+      </section>
     </div>
   </section>
 
@@ -228,7 +259,7 @@
       </div>
       <aside class="manual-sidebar">
         <p id="manual-cal-warning" class="field-error hidden">
-          Kalibrasyon yapılmamış. Önce Ayarlar → Referans Ayarla.
+          Kalibrasyon yapılmamış. Önce üstteki Kalibrasyon sekmesini kullanın.
         </p>
         <p class="manual-hint">İki noktaya tıklayarak çizgi ekleyin.</p>
         <p class="manual-unit-readout">Birim: <strong id="manual-unit-label">mm</strong></p>
@@ -242,13 +273,33 @@
     </div>
   </section>
 
+  <div id="recipe-save-dialog" class="modal-overlay hidden">
+    <div class="modal-box">
+      <h3>Reçeteyi Kaydet</h3>
+      <label class="settings-field">
+        <span>Reçete Adı</span>
+        <input type="text" id="recipe-save-name-input" placeholder="ör. Büyük Disk" />
+      </label>
+      <p class="settings-note">
+        Anlık CV Pipeline ayarları ve <code>pixels_per_mm</code>
+        (<span id="recipe-save-ppm-preview">—</span>) bu reçeteye kaydedilecek.
+      </p>
+      <p id="recipe-save-error" class="field-error hidden"></p>
+      <div class="settings-actions">
+        <button type="button" id="recipe-save-confirm" class="primary-button">Kaydet</button>
+        <button type="button" id="recipe-save-cancel" class="secondary-button">İptal</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden" role="status"></div>
 
   <script src="js/main.js"></script>
   <script src="js/video_overlay.js"></script>
+  <script src="js/settings.js"></script>
   <script src="js/calibration.js"></script>
+  <script src="js/recipes.js"></script>
   <script src="js/live.js"></script>
   <script src="js/manual.js"></script>
-  <script src="js/settings.js"></script>
 </body>
 </html>

@@ -1,6 +1,14 @@
 /**
- * Ayarlar paneli — tüm config.json (M7)
- * GET/PUT /api/settings → tam yapı
+ * Ayarlar paneli + paylaşılan form yardımcıları (M7, M11 — Operatör HMI).
+ * GET/PUT /api/settings → tam yapı.
+ *
+ * Donanım (device_index/capture_backend), sunucu (host/port) ve manuel ölçüm
+ * hassasiyet ayarları operatör panelinden KALDIRILDI — sadece config.json
+ * içinde kalır (AGENTS.md Konfigürasyon Kuralı — makineye özgü değerler UI'da
+ * gösterilmez, ama hâlâ config.json üzerinden okunur/yazılır).
+ * CV Pipeline ayarları artık burada değil, "Reçete / Pipeline" sayfasındadır
+ * (recipes.js) — ama aynı `fillFormFromConfig`/`collectFormPatch` altyapısını
+ * paylaşır.
  */
 
 let cachedFullConfig = null;
@@ -27,11 +35,9 @@ function coerceDeviceIndex(raw) {
   return t;
 }
 
-function fillSettingsForm(config) {
-  cachedFullConfig = config;
-  const form = document.getElementById("settings-form");
+/** Bir <form> içindeki tüm [data-path] alanlarını config değerleriyle doldurur. */
+function fillFormFromConfig(form, config) {
   if (!form || !config) return;
-
   form.querySelectorAll("[data-path]").forEach((el) => {
     const path = el.getAttribute("data-path");
     let value = getByPath(config, path);
@@ -46,16 +52,12 @@ function fillSettingsForm(config) {
       el.value = String(value);
     }
   });
-
-  const ppm = document.getElementById("settings-ppm-ro");
-  const calAt = document.getElementById("settings-cal-at-ro");
-  if (ppm) ppm.value = config.calibration?.pixels_per_mm ?? "—";
-  if (calAt) calAt.value = config.calibration?.last_calibrated_at ?? "—";
 }
 
-function collectSettingsPatch() {
-  const form = document.getElementById("settings-form");
+/** Bir <form> içindeki [data-path] alanlarından iç içe bir patch nesnesi üretir. */
+function collectFormPatch(form) {
   const patch = {};
+  if (!form) return patch;
   form.querySelectorAll("[data-path]").forEach((el) => {
     const path = el.getAttribute("data-path");
     if (el.type === "radio" && !el.checked) return;
@@ -80,7 +82,51 @@ function collectSettingsPatch() {
   return patch;
 }
 
+/** Radio grupları dahil, bir [data-path] alanının GÜNCEL değerini okur. */
+function getFormPathValue(form, path) {
+  if (!form) return undefined;
+  const els = form.querySelectorAll(`[data-path="${path}"]`);
+  if (!els.length) return undefined;
+  if (els[0].type === "radio") {
+    for (const el of els) {
+      if (el.checked) return el.value;
+    }
+    return undefined;
+  }
+  if (els[0].type === "checkbox") return els[0].checked;
+  return els[0].value;
+}
+
+/**
+ * ADIM 4 — mantıksal gruplama: `data-show-if="path"` (truthy/checkbox) veya
+ * `data-show-if-value="path=deger"` (radio/select eşitliği) taşıyan elemanları
+ * koşula göre gizler/gösterir. Reçete/Pipeline formunda mutually-exclusive
+ * ayarları (Otsu/Adaptive, CLAHE, Canny) sadeleştirmek için kullanılır.
+ */
+function applyConditionalVisibility(form) {
+  if (!form) return;
+  form.querySelectorAll("[data-show-if]").forEach((el) => {
+    const path = el.getAttribute("data-show-if");
+    const value = getFormPathValue(form, path);
+    el.classList.toggle("hidden", !value);
+  });
+  form.querySelectorAll("[data-show-if-value]").forEach((el) => {
+    const [path, expected] = el.getAttribute("data-show-if-value").split("=");
+    const value = getFormPathValue(form, path);
+    el.classList.toggle("hidden", String(value) !== expected);
+  });
+}
+
+function fillSettingsForm(config) {
+  fillFormFromConfig(document.getElementById("settings-form"), config);
+}
+
+function collectSettingsPatch() {
+  return collectFormPatch(document.getElementById("settings-form"));
+}
+
 function applyConfigToAppState(config) {
+  cachedFullConfig = config;
   if (!config?.settings) return;
   state.unit = config.settings.unit || "mm";
   if (config.manual_measure) state.manualMeasure = config.manual_measure;
@@ -93,6 +139,20 @@ function applyConfigToAppState(config) {
       config.calibration.ui_circle_step_px ?? state.uiCircleStepPx;
     state.uiCircleMoveStepPx =
       config.calibration.ui_circle_move_step_px ?? state.uiCircleMoveStepPx;
+    state.referenceObjectName =
+      config.calibration.reference_object ?? state.referenceObjectName;
+  }
+}
+
+/** Tam config alındığında/güncellendiğinde TÜM formları + app state'i senkronlar. */
+function applyFullConfigEverywhere(config) {
+  if (!config) return;
+  applyConfigToAppState(config);
+  fillFormFromConfig(document.getElementById("settings-form"), config);
+  const recipeForm = document.getElementById("recipe-pipeline-form");
+  if (recipeForm) {
+    fillFormFromConfig(recipeForm, config);
+    applyConditionalVisibility(recipeForm);
   }
 }
 
@@ -108,15 +168,8 @@ async function loadSettingsIntoPanel() {
     const res = await fetch(`${API_BASE}/api/settings`);
     if (!res.ok) return;
     const data = await res.json();
-    // Yeni tam şema veya (beklenmez) eski düz şema
     if (data.settings) {
-      fillSettingsForm(data);
-      applyConfigToAppState(data);
-    } else if (data.unit) {
-      applyConfigToAppState({
-        settings: { unit: data.unit },
-        manual_measure: data.manual_measure,
-      });
+      applyFullConfigEverywhere(data);
     }
   } catch (_) {
     /* backend yok */
@@ -135,8 +188,7 @@ async function persistSettings(partial) {
     throw new Error(detail);
   }
   const config = data.config || data;
-  fillSettingsForm(config);
-  applyConfigToAppState(config);
+  applyFullConfigEverywhere(config);
   if (data.camera_restarting || data.camera_restarted) {
     if (typeof setCameraStreamSources === "function") {
       setTimeout(() => setCameraStreamSources(), 800);
@@ -149,15 +201,15 @@ async function persistSettings(partial) {
       );
     }
   }
-  if (data.restart_required?.includes("server")) {
+  if (data.restart_required?.length) {
     if (typeof showAppBanner === "function") {
       showAppBanner(
-        "Bu değişiklik için backend yeniden başlatılmalı (host/port/CORS).",
+        "Bu değişiklik için backend yeniden başlatılmalı.",
         "danger",
         { sticky: true }
       );
     }
-    showToast("Sunucu ayarı kaydedildi — backend yeniden başlatılmalı");
+    showToast("Ayar kaydedildi — backend yeniden başlatılmalı");
   }
   return data;
 }
@@ -165,11 +217,6 @@ async function persistSettings(partial) {
 function initSettingsPanel() {
   document.getElementById("settings-panel-close")?.addEventListener("click", () => {
     closeSettingsPanel();
-  });
-
-  document.getElementById("btn-reference-setup")?.addEventListener("click", () => {
-    closeSettingsPanel();
-    if (typeof openCalibrationScreen === "function") openCalibrationScreen();
   });
 
   document.getElementById("settings-form")?.addEventListener("submit", async (e) => {
@@ -201,17 +248,16 @@ function initSettingsPanel() {
       const res = await fetch(`${API_BASE}/api/settings/reset`, { method: "POST" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || "Sıfırlama başarısız");
-      fillSettingsForm(data.config);
-      applyConfigToAppState(data.config);
+      applyFullConfigEverywhere(data.config);
       if (typeof setCameraStreamSources === "function") {
         setTimeout(() => setCameraStreamSources(), 800);
       }
       if (data.camera_restarting && typeof showAppBanner === "function") {
         showAppBanner("Kamera yeniden bağlanıyor…", "warn");
       }
-      if (data.restart_required?.includes("server") && typeof showAppBanner === "function") {
+      if (data.restart_required?.length && typeof showAppBanner === "function") {
         showAppBanner(
-          "Bu değişiklik için backend yeniden başlatılmalı (host/port/CORS).",
+          "Bu değişiklik için backend yeniden başlatılmalı.",
           "danger",
           { sticky: true }
         );

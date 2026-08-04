@@ -32,7 +32,7 @@ function updateMeasureButtonState() {
   btn.disabled = measuring;
   if (!measuring) {
     setLiveStatusHint(
-      state.isCalibrated ? "" : "Kalibrasyon gerekli — Ayarlar → Referans Ayarla"
+      state.isCalibrated ? "" : "Kalibrasyon gerekli — üstteki Kalibrasyon sekmesini kullanın"
     );
   }
 }
@@ -79,7 +79,7 @@ function closeMeasureResult() {
 async function runMeasure() {
   if (measuring) return;
   if (!state.isCalibrated) {
-    showToast("Kalibrasyon gerekli — önce Ayarlar → Referans Ayarla");
+    showToast("Kalibrasyon gerekli — önce üstteki Kalibrasyon sekmesini kullanın");
     return;
   }
 
