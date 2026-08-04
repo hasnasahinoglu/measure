@@ -28,25 +28,28 @@ Her kontur (dış ve iç ayrı ayrı) için:
 **Seçilen yöntem:** `cv2.minEnclosingCircle` (alan-tabanlı `r = sqrt(A/π)` değil).
 
 **Gerekçe:** Eşikleme sonrası kontur kenarı tırtıklı/eksik olabiliyor; alan-tabanlı yarıçap kontur alanındaki her boşluk/çıkıntıdan etkilenir. Min-enclosing circle, konturu saran en küçük çemberi verdiği için dış çeper ölçümünde daha kararlıdır ve `04-CV_PIPELINE.md` §3 ile uyumludur. Doğrulama için isteğe bağlı `cv2.HoughCircles` çapraz kontrolü ileride eklenebilir.
-4. **Çember değilse (düz kenarlı):**
-   - `epsilon = 0.01 * cv2.arcLength(contour, True)` ile `cv2.approxPolyDP(contour, epsilon, True)` uygulanır → köşe noktaları elde edilir.
-   - Ardışık köşe çiftleri kenarları oluşturur. Her kenarın uzunluğu hesaplanır; belirli bir minimum uzunluk eşiğinin altındaki kenarlar (gürültü/köşe yuvarlatması kaynaklı) elenir.
-   - Yarım-çember + düz kenar gibi karma şekillerde: `approxPolyDP` sonucunda ortaya çıkan **düz** segmentler (yeterince uzun, düşük eğrilikli) kenar olarak işlenir; eğrisel kalan kısımlar (köşe sayısı arttıkça küçük segmentlere bölünen yay) kenar olarak değerlendirilmez, sadece düz kenarlardan ölçüm üretilir (kullanıcı gereksinimi: "düz çizgi ise... karşı noktaya çizgi çekilir").
+4. **Çember değilse:** §4'teki `cv2.minAreaRect` tabanlı tek/kesin En-Boy ölçümü uygulanır (çokgen, düz kenar, D-şekli — çember olmayan HER şekil için aynı yol izlenir).
 
-## 4. Düz Kenardan Karşı Noktaya Dik Çizgi (Ana Ölçüm Algoritması)
+## 4. minAreaRect Tabanlı En/Boy Ölçümü (Ana Ölçüm Algoritması)
 
-Kullanıcı gereksinimi: *"düz çizgi tespit edilirse, orta noktasından karşıya, aynı çeper üzerindeki karşı konturun noktasına dik bir çizgi çekilip mesafe yazılır."*
+> **Tek ve kesin ölçüm kuralı:** Çember olmayan şekillerde ağırlık merkezinden
+> (centroid) kenarlara/köşelere giden **ışınsal (radiating) çizgi çekilmez**.
+> Şekil başına, kaç köşesi olursa olsun, **tam olarak 2** ölçüm üretilir: En
+> (Width) ve Boy (Height). Bu, önceki `approxPolyDP` + "karşı noktaya dik ışın"
+> yaklaşımının yerini almıştır — o yaklaşımda kenardaki ufak morfolojik
+> çapaklar `approxPolyDP`'yi 5-6 köşeli sahte bir çokgen üretmeye kışkırtıp
+> fazladan (3+) ölçüm çizgisine yol açabiliyordu.
 
-Algoritma:
-1. Tespit edilen düz kenarın iki ucu `P1`, `P2`. Orta nokta: `M = (P1 + P2) / 2`.
-2. Kenar yön vektörü: `d = P2 - P1`, normalize et.
-3. Kenara **dik** (normal) vektör: `n = (-d.y, d.x)` (iki yönden kontur merkezine (nesnenin ağırlık merkezine) doğru olanı seç — dışarı değil, karşı kenara doğru içeri baksın).
-4. `M` noktasından `n` yönünde bir ışın (ray) oluştur, bu ışının **aynı konturla** (dış kenar ölçülüyorsa dış konturla, iç kenar ölçülüyorsa iç konturla) ikinci kesişim noktasını bul:
-   - Pratikte: kontur noktaları listesi üzerinde, `M + t*n` (t artan) parametrik ışına en yakın noktayı tara (nearest-point-to-ray taraması) veya `cv2.pointPolygonTest`/manuel doğru-segment kesişim testleriyle konturun kenar segmentleriyle ışının kesiştiği noktayı bul.
-5. Bulunan karşı nokta `Q` ile `M` arasındaki piksel mesafesi `|MQ|` hesaplanır.
-6. `M`'den `Q`'ya çizilen çizgi, overlay olarak gösterilir; mesafe etiketi çizginin ortasına yakın konumlandırılır.
+Algoritma (`cv_pipeline.measure_min_area_rect`):
+1. `cv2.minAreaRect(contour)` ile konturun tamamını (dış kenardaki tüm noktalar dahil, tek bir çapaklı köşeye değil) saran **en küçük döndürülmüş dikdörtgen** bulunur; `cv2.boxPoints` ile 4 köşesi (`p0..p3`) elde edilir. Bu yöntem çapak/gürültüye karşı `approxPolyDP` tabanlı köşe tespitinden çok daha dayanıklıdır.
+2. Karşılıklı kenar çiftlerinin **orta noktaları** birleştirilerek iki eksen oluşturulur:
+   - Eksen A: `mid(p0,p1) → mid(p2,p3)` (uzunluğu `|p1-p2|`'dir)
+   - Eksen B: `mid(p1,p2) → mid(p3,p0)` (uzunluğu `|p0-p1|`'dir)
+   Bu iki eksen her zaman birbirine diktir, dikdörtgenin **merkezinden geçer** ve kutunun bir ucundan diğer ucuna **tam** uzanır (boşlukta yarım kalmaz).
+3. Her eksen bir ölçüm kaydı üretir (`{id_prefix}_width`, `{id_prefix}_height`); piksel uzunluğu `pixels_per_mm` ile birime çevrilir.
+4. Sonuç: dikdörtgen, çokgen, D-şekli (yarım çember + düz kenar) fark etmeksizin, çember-olmayan her kontur için **tam olarak 2** çizgi çizilir/ölçülür.
 
-> Bu, dikdörtgen kenarlar için karşılıklı kenar mesafesini (ör. genişlik/yükseklik), yarım-çember+düz-kenar şekillerde ise düz kenarın karşı taraftaki eğrisel/düz sınıra olan mesafesini verir.
+> Bu, dikdörtgen/çokgen kenarlar için En/Boy'u (genişlik/yükseklik) verir; yarım-çember+düz-kenar (D-şekli) gibi karma şekillerde de aynı minAreaRect kutusu kullanılır — kullanıcı hâlâ nesnenin genel En/Boy ölçüsünü görür, ancak artık merkezden kenarlara giden ekstra çizgiler çizilmez.
 
 ## 5. Kalibrasyon Matematiği
 
@@ -93,11 +96,13 @@ Frame aralığı: `measurement.burst_capture_interval_ms`. Minimum geçerli kare
 ## 7. Performans Notları
 - Vizör akışı (`GET /api/camera/stream`) hiçbir CV işlemi içermez; sadece ham frame'in `cv2.resize` ile düşürülüp JPEG'e sıkıştırılmasıdır — bu nedenle yavaş donanımda bile akıcı çalışır.
 - CV pipeline'ı yalnızca burst ölçüm sırasında, kısa bir sürede (N kare) çalışır; sürekli/periyodik bir tetikleyiciye (`pipeline_hz` gibi) ihtiyaç yoktur — bu kavram mimari basitleştirmeyle kaldırılmıştır.
-- `approxPolyDP` epsilon oranı (`approx_epsilon_ratio`), `circularity_threshold` ve diğer CV eşikleri gerçek kamera/zemin/ışık koşullarında kalibre edilir; tamamı `config.json` → `cv_pipeline` bölümünde tutulur ve `cv_pipeline.py` tarafından oradan okunur (magic number / hardcode yok — bkz. `AGENTS.md` Konfigürasyon Kuralı).
+- `circularity_threshold` ve diğer CV eşikleri gerçek kamera/zemin/ışık koşullarında kalibre edilir; tamamı `config.json` → `cv_pipeline` bölümünde tutulur ve `cv_pipeline.py` tarafından oradan okunur (magic number / hardcode yok — bkz. `AGENTS.md` Konfigürasyon Kuralı). §4'teki minAreaRect ölçümü `approxPolyDP` kullanmadığından `approx_epsilon_ratio` / `min_edge_length_px` ayarları kaldırılmıştır.
 
-## 8. Akıllı Etiket Yerleşimi (Overlap-Free Labeling)
+## 8. Akıllı Etiket Yerleşimi (Overlap-Free Labeling) ve 4K Dinamik Ölçekleme
 
 `annotate_measurements` (bkz. `app/services/cv_pipeline.py`), ölçüm çizgilerini/çemberlerini çizdikten sonra her ölçüm için sayısal etiketi (`D 42.3mm`, `L 12.6mm`) doğrudan 4K fotoğrafın üzerine, ilgili çizginin/çemberin **yanına** basar (yalnızca yan paneldeki HTML listesine değil). Hershey fontları Türkçe karakterleri (ç, Ø, °) doğru basmadığından fotoğraf-üstü etiketler **ASCII-güvenli** kısaltma kullanır (`D` = çap/diameter, `L` = uzunluk/length, birim `in`/`cm`/`mm`); yan paneldeki HTML listesi Unicode gösterime devam eder.
+
+**Dinamik font/çizgi ölçeği (`_label_style`):** Font boyutu, kalınlık, etiket dolgusu (padding) ve çizim çizgisi kalınlığı **hardcode değildir** — görüntü yüksekliğine (`frame.shape[0]`) göre dinamik hesaplanan bir çarpana (`scale = max(1.0, height / 1000.0)`) bağlıdır. 1080p/altı görüntülerde eski sabit davranışla aynı sonucu üretir (`scale == 1.0`); 4K (2160px) gibi yüksek çözünürlüklü burst-ölçüm fotoğraflarında tüm görsel öğeler orantılı büyür, böylece yazılar ve ölçüm çizgileri 4K çıktıda da net okunur kalır.
 
 **Çakışma önleme algoritması** (`plan_label_placements`):
 1. Her ölçüm için bir **anchor** noktası belirlenir (çemberde üst kenar, çizgide orta nokta) ve etiket metninin piksel cinsinden bounding-box boyutu `cv2.getTextSize` ile hesaplanır.

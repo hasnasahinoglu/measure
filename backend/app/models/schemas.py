@@ -106,10 +106,8 @@ class CalibrationConfig(BaseModel):
 
 class CvPipelineConfig(BaseModel):
     circularity_threshold: float = Field(0.85, ge=0, le=1)
-    approx_epsilon_ratio: float = Field(0.01, ge=0.0001, le=0.5)
     min_contour_area: float = Field(500, ge=0)
     max_contour_area: float = Field(0, ge=0)
-    min_edge_length_px: float = Field(20, ge=0)
     gaussian_blur_ksize: int = Field(5, ge=1, le=51)
     morph_kernel_size: int = Field(5, ge=1, le=51)
     morph_close_iterations: int = Field(1, ge=1, le=20)

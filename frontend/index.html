@@ -201,10 +201,8 @@
           <details class="settings-section" open>
             <summary>4. Kontur Tespiti</summary>
             <label class="settings-field"><span>circularity_threshold</span><input type="number" data-path="cv_pipeline.circularity_threshold" min="0" max="1" step="0.01" /></label>
-            <label class="settings-field"><span>approx_epsilon_ratio</span><input type="number" data-path="cv_pipeline.approx_epsilon_ratio" min="0.0001" max="0.5" step="0.001" /></label>
             <label class="settings-field"><span>min_contour_area</span><input type="number" data-path="cv_pipeline.min_contour_area" min="0" /></label>
             <label class="settings-field"><span>max_contour_area (0=kapalı)</span><input type="number" data-path="cv_pipeline.max_contour_area" min="0" /></label>
-            <label class="settings-field"><span>min_edge_length_px</span><input type="number" data-path="cv_pipeline.min_edge_length_px" min="0" /></label>
             <label class="settings-check"><input type="checkbox" data-path="cv_pipeline.exclude_border_contours" /> Kenara yapışık konturları hariç tut</label>
             <label class="settings-field cv-conditional" data-show-if="cv_pipeline.exclude_border_contours"><span>border_margin_px</span><input type="number" data-path="cv_pipeline.border_margin_px" min="0" max="200" /></label>
             <label class="settings-field"><span>object_selection</span>

@@ -37,10 +37,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "cv_pipeline": {
         "circularity_threshold": 0.85,
-        "approx_epsilon_ratio": 0.01,
         "min_contour_area": 500,
         "max_contour_area": 0,
-        "min_edge_length_px": 20,
         "gaussian_blur_ksize": 5,
         "morph_kernel_size": 5,
         "morph_close_iterations": 1,

@@ -76,7 +76,7 @@ Panelin altında bir bilgi notu, donanım/sunucu ayarlarının ve CV pipeline'ı
   1. **Ön İşleme** — CLAHE aç/kapa (açıksa `clahe_clip_limit`/`clahe_tile_grid` görünür), `gaussian_blur_ksize`.
   2. **Eşikleme (Threshold)** — **radio-button grubu** "Eşikleme Tipi (birbirini dışlar)": `Otsu` | `Adaptive`; seçime göre sadece ilgili alanlar (`adaptive_block_size`/`adaptive_c`) görünür. Ardından Canny aç/kapa (açıksa `canny_low`/`canny_high`), ters çevirme checkbox'ı.
   3. **Morfoloji** — `morph_kernel_size`, `morph_close_iterations`.
-  4. **Kontur Tespiti** — `circularity_threshold`, `approx_epsilon_ratio`, `min_contour_area`, `max_contour_area`, `min_edge_length_px`, kenar hariç tutma (açıksa `border_margin_px`), `object_selection` (`largest`/`all`).
+  4. **Kontur Tespiti** — `circularity_threshold`, `min_contour_area`, `max_contour_area`, kenar hariç tutma (açıksa `border_margin_px`), `object_selection` (`largest`/`all`). (`approx_epsilon_ratio`/`min_edge_length_px` kaldırıldı — çember olmayan şekiller artık `approxPolyDP` değil, çapağa dayanıklı `cv2.minAreaRect` ile ölçülür; bkz. `04-CV_PIPELINE.md` §4.)
 - Bu sıralama, `04-CV_PIPELINE.md` §1-2'deki gerçek işlem akışıyla birebir eşleşir — operatör "önce ne, sonra ne" mantığını görsel olarak takip eder.
 - Bir alan değiştiğinde (debounce ile) sağdaki şelale otomatik yeniden hesaplanır; formda **"Kaydet"**/"Kaydet" butonu YOKTUR — kaydetme her zaman navbar'daki Reçete CRUD butonlarıyla yapılır (§1).
 

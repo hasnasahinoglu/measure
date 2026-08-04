@@ -74,9 +74,7 @@ kontrol edin.
 | Alan | Ne işe yarar | Sorun → Ayar |
 |---|---|---|
 | `circularity_threshold` | Bir konturun "çember" mi "düz kenar" mı sayılacağı eşiği | Yuvarlak nesne "line" olarak algılanıyorsa düşürün; düz kenarlı nesne "circle" algılanıyorsa yükseltin |
-| `approx_epsilon_ratio` | Poligon yaklaştırma hassasiyeti | Köşeler gereğinden fazla/az algılanıyorsa ayarlayın |
 | `min_contour_area` / `max_contour_area` | Çok küçük (gürültü) / çok büyük (arka plan) konturları eleme | Nesne algılanmıyorsa `min` düşürün; arka plan nesne sanılıyorsa `max` girin |
-| `min_edge_length_px` | Dik-çizgi algoritmasında minimum kenar uzunluğu | Kısa kenarlar kayboluyorsa düşürün |
 | `gaussian_blur_ksize` | Ön işleme bulanıklaştırma | Gürültülü görüntüde artırın |
 | `morph_kernel_size`, `morph_close_iterations` | Binary maskedeki boşluk/gürültü temizleme | Nesne içinde sahte delikler varsa `morph_close_iterations` artırın |
 | `threshold_method` | `otsu` / `adaptive` | Sabit aydınlatmada `otsu`, değişken aydınlatmada `adaptive` deneyin |
@@ -90,6 +88,15 @@ kontrol edin.
 > Not: `cv_pipeline` artık yalnızca burst ölçümdeki her bir kareye uygulanır;
 > sürekli çalışan bir "canlı pipeline" veya overlay yumuşatma yoktur
 > (`overlay_smoothing_window`, `pipeline_hz` kaldırıldı).
+>
+> **M12 (Ölçüm hassasiyeti düzeltmesi):** `approx_epsilon_ratio` /
+> `min_edge_length_px` ayarları KALDIRILDI. Çember olmayan şekiller artık
+> `approxPolyDP` ile değil, çapak/gürültüye dayanıklı `cv2.minAreaRect` ile
+> ölçülür — şekil başına her zaman tam olarak 2 çizgi (En, Boy) üretilir,
+> ağırlık merkezinden kenarlara giden ek çizgiler çekilmez
+> (`04-CV_PIPELINE.md` §4). Ayrıca fotoğraf üstü yazı/çizgi kalınlığı artık
+> görüntü çözünürlüğüne göre otomatik büyür (§8) — 4K fotoğrafta da okunur
+> kalır, ek bir ayar gerekmez.
 >
 > **M11:** Bu alanları artık Ayarlar Paneli'nden değil, navbar'daki **"Reçete /
 > Pipeline"** sayfasından değiştirirsiniz — değişiklik yaptığınız anda sağdaki
@@ -143,15 +150,17 @@ karenin üzerine çizim yapılıp tek bir 4K fotoğraf olarak döner
    `stddev_by_id` mantıklı mı bakın — stddev çok yüksekse ışık/titreşim
    sorunu olabilir.
 5. Aynısını **düz kenarlı** bir nesneyle tekrarlayın, `contour_type: "line"`
-   bekleyin.
+   bekleyin — çember olmayan her nesne için TAM OLARAK 2 çizgi (En/Boy,
+   `..._width` / `..._height`) dönmelidir; kenarda çapak varsa bile fazladan
+   çizgi görmemelisiniz (M12, `minAreaRect`).
 6. Elinizde varsa bir **rondela/pul** (iç+dış çeper) ile deneyin,
    `outer_0` / `outer_0_inner_1` gibi eşleşen id'leri kontrol edin.
 7. Sonuç panelinin ekranda "Kapat" demeden kalıcı durduğunu doğrulayın
    (otomatik kapanma olmamalı).
 
 **Algılama sorunu çıkarsa:** önce `invert_binary`, sonra `use_clahe`,
-sonra `circularity_threshold`/`approx_epsilon_ratio` deneyin (yukarıdaki
-tablo). Görsel doğrulama için debug endpoint'ini kullanın:
+sonra `circularity_threshold` deneyin (yukarıdaki tablo). Görsel doğrulama
+için debug endpoint'ini kullanın:
 ```
 curl -X POST "http://localhost:8000/api/measurement/debug?unit=mm" -F "file=@foto.jpg"
 ```

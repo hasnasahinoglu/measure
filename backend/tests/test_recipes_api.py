@@ -25,6 +25,11 @@ from app.recipes_loader import load_recipes, save_recipes  # noqa: E402
 def client():
     original_config = load_config()
     original_recipes = load_recipes()
+    # Testler mutlak durumlar (örn. "recipes == []") varsayar; gerçek
+    # kullanımda recipes.json'da operatörün kaydettiği reçeteler olabilir —
+    # test yalıtımı için boş bir başlangıç durumuna sıfırlanır, sonunda
+    # orijinal içerik geri yüklenir.
+    save_recipes({"active_recipe_name": None, "recipes": []})
     with TestClient(app) as c:
         yield c
     save_config(original_config)

@@ -142,3 +142,23 @@
 - [x] Dokümanlar güncellendi: `02-ARCHITECTURE.md` (§5/§8/§9, klasör yapısı, `config.json` şeması), `03-API_SPEC.md` (§2 `reference_object`, §3 `pipeline_debug`, yeni §6 Reçete, yeni §7 Pipeline Debug, §8 hata kodları), `04-CV_PIPELINE.md` (§6.1 gerekçe, yeni §8 Akıllı Etiket Yerleşimi, yeni §9 Şelale), `05-UI_SPEC.md` (§1-3c tamamen yeniden yazıldı).
 - [x] Backend testleri: `pytest` tüm modüller yeşil (mevcut + yeni `test_recipes_api.py`, `test_pipeline_debug_api.py`, güncellenmiş `test_cv_pipeline.py`/`test_settings_api.py`).
 - [~] Frontend JS dosyaları sözdizimi (`node --check`) ile doğrulandı; gerçek donanımda uçtan uca operatör testi (Reçete geçişi, kalibrasyon UX, şelale performansı) bekliyor.
+
+## Milestone 12 — 4K Ölçüm Hassasiyeti Düzeltmeleri (Dinamik Ölçek + minAreaRect)
+
+> Gerçek donanım (4K burst ölçüm) testleri iki sorun ortaya çıkardı: (1)
+> fotoğraf-üstü yazı/çizgi kalınlığı 4K çözünürlükte okunamayacak kadar küçük
+> kalıyordu; (2) düz kenarlı nesnelerde kenar çapağı/gürültüsü `approxPolyDP`'yi
+> fazladan köşe üretmeye kışkırtıp 3+ ölçüm çizgisine yol açıyordu. Detaylar:
+> `04-CV_PIPELINE.md` §4, §8.
+
+### Düzeltme 1 — Dinamik Font ve Çizgi Ölçekleme
+- [x] `cv_pipeline.py`: `_label_style(frame_shape)` eklendi — `scale = max(1.0, height/1000.0)` referans alınarak font ölçeği, kalınlık, etiket dolgusu (`pad_x`/`pad_y`), çizim çizgisi kalınlığı, nokta yarıçapı ve leader/kutu çerçeve kalınlığı dinamik hesaplanır (1080p ve altında eski sabit davranışla aynı sonucu üretir).
+- [x] `_text_box_size`, `_draw_label`, `plan_label_placements`, `annotate_measurements` — sabit `_LABEL_FONT_SCALE`/`_LABEL_FONT_THICKNESS`/`_LABEL_PAD_X`/`_LABEL_PAD_Y` yerine `style` sözlüğü kullanacak şekilde güncellendi; `base_step` (etiket aday ofset adımı) da ölçeğe göre büyür.
+
+### Düzeltme 2 — minAreaRect Zorlaması ve Tek/Kesin Ölçüm Kuralı
+- [x] `cv_pipeline.py`: `straight_edges`, `opposite_point_on_contour`, `_ray_segment_intersection`, `measure_straight_edges`, `contour_centroid` (artık kullanılmıyor) SİLİNDİ; yerine `measure_min_area_rect(contour, id_prefix, pixels_per_mm, unit)` eklendi — `cv2.minAreaRect` + `cv2.boxPoints` ile şekli saran sanal dikdörtgen bulunur, karşılıklı kenar orta noktaları birleştirilerek **tam olarak 2** eksen (En/Boy, `{id}_width`/`{id}_height`) üretilir; merkezden kenara/köşeye giden ışınsal çizgi YOKTUR.
+- [x] `classify_and_measure` — çember değilse `measure_min_area_rect` çağırır (eski `measure_straight_edges` çağrısı kaldırıldı).
+- [x] Artık kullanılmayan `approx_epsilon_ratio` / `min_edge_length_px` config alanları `schemas.py` (`CvPipelineConfig`), `config_defaults.py`, `config.json`, `routers/diagnostics.py`'den ve Reçete/Pipeline formundan (`index.html` §4 Kontur Tespiti) kaldırıldı (operatöre etkisiz/"dead" ayar gösterilmez — AGENTS.md Konfigürasyon Kuralı).
+- [x] Testler: `test_rectangle_perpendicular_dimensions` tam olarak 2 çizgi bekleyecek şekilde güncellendi; yeni `test_rectangle_with_burr_still_yields_two_lines` (çapaklı dikdörtgen hâlâ 2 çizgi üretir) ve `test_min_area_rect_lines_span_full_extent_through_center` (eksenler kutunun merkezinden geçip uçtan uca uzanır) eklendi.
+- [x] Dokümanlar güncellendi: `04-CV_PIPELINE.md` §3/§4/§7/§8, `02-ARCHITECTURE.md` (config şeması), `05-UI_SPEC.md` §3b, `kumpas-m9-kullanici-rehberi.md` (config tablosu + M12 notu + test adımları).
+- [x] `pytest` tüm modüller yeşil (34/34); `test_recipes_api.py` fixture'ı gerçek kullanıcı verisiyle (kayıtlı `recipes.json`) çalışacak şekilde sağlamlaştırıldı (test öncesi boş duruma sıfırlanır, sonrasında orijinal geri yüklenir).

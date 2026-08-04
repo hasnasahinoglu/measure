@@ -255,58 +255,6 @@ def circularity(contour: np.ndarray) -> float:
     return float(4.0 * math.pi * area / (peri * peri))
 
 
-def contour_centroid(contour: np.ndarray) -> np.ndarray:
-    moments = cv2.moments(contour)
-    if abs(moments["m00"]) < 1e-6:
-        pts = contour.reshape(-1, 2).astype(np.float64)
-        return pts.mean(axis=0)
-    return np.array(
-        [moments["m10"] / moments["m00"], moments["m01"] / moments["m00"]],
-        dtype=np.float64,
-    )
-
-
-def _ray_segment_intersection(
-    origin: np.ndarray,
-    direction: np.ndarray,
-    a: np.ndarray,
-    b: np.ndarray,
-) -> Optional[tuple[float, np.ndarray]]:
-    """Işın origin+t*direction (t>=0) ile segment [a,b] kesişimi."""
-    r = direction
-    s = b - a
-    rxs = r[0] * s[1] - r[1] * s[0]
-    if abs(rxs) < 1e-9:
-        return None
-    q_p = a - origin
-    t = (q_p[0] * s[1] - q_p[1] * s[0]) / rxs
-    u = (q_p[0] * r[1] - q_p[1] * r[0]) / rxs
-    if t > 1e-3 and 0.0 <= u <= 1.0:
-        return t, origin + t * r
-    return None
-
-
-def opposite_point_on_contour(
-    mid: np.ndarray, normal: np.ndarray, contour: np.ndarray
-) -> Optional[np.ndarray]:
-    """docs/04-CV_PIPELINE.md §4 — M'den n yönünde aynı konturda ikinci kesişim."""
-    pts = contour.reshape(-1, 2).astype(np.float64)
-    best_t: Optional[float] = None
-    best_q: Optional[np.ndarray] = None
-    n_pts = len(pts)
-    for i in range(n_pts):
-        a = pts[i]
-        b = pts[(i + 1) % n_pts]
-        hit = _ray_segment_intersection(mid, normal, a, b)
-        if hit is None:
-            continue
-        t, q = hit
-        if best_t is None or t < best_t:
-            best_t = t
-            best_q = q
-    return best_q
-
-
 def measure_circle(
     contour: np.ndarray,
     measurement_id: str,
@@ -325,68 +273,45 @@ def measure_circle(
     }
 
 
-def straight_edges(
-    contour: np.ndarray, epsilon_ratio: float, min_edge_length: float
-) -> list[tuple[np.ndarray, np.ndarray]]:
-    """approxPolyDP sonrası min uzunluk eşiğini geçen kenarlar (§3)."""
-    peri = float(cv2.arcLength(contour, True))
-    epsilon = float(epsilon_ratio) * peri
-    approx = cv2.approxPolyDP(contour, epsilon, True)
-    pts = approx.reshape(-1, 2).astype(np.float64)
-    if len(pts) < 2:
-        return []
-    edges: list[tuple[np.ndarray, np.ndarray]] = []
-    for i in range(len(pts)):
-        p1 = pts[i]
-        p2 = pts[(i + 1) % len(pts)]
-        if float(np.linalg.norm(p2 - p1)) >= min_edge_length:
-            edges.append((p1, p2))
-    return edges
-
-
-def measure_straight_edges(
+def measure_min_area_rect(
     contour: np.ndarray,
     id_prefix: str,
     pixels_per_mm: float,
     unit: str,
-    cfg: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    """docs/04-CV_PIPELINE.md §4 — her düz kenar için dik karşı mesafe."""
-    edges = straight_edges(
-        contour,
-        float(cfg["approx_epsilon_ratio"]),
-        float(cfg["min_edge_length_px"]),
+    """docs/04-CV_PIPELINE.md §4 — çember olmayan TÜM şekiller için En/Boy.
+
+    Tek ve kesin ölçüm kuralı: ağırlık merkezinden kenarlara/köşelere giden
+    ışınsal (centroid-radiating) çizgi YOKTUR. `cv2.minAreaRect`, konturun
+    tamamını saran en küçük döndürülmüş dikdörtgeni bulur — kenardaki ufak
+    çapak/gürültü (approxPolyDP'nin fazladan köşe/kenar üretmesi) bu kutuyu
+    pratikte etkilemez, çünkü minAreaRect tüm kontur noktalarının convex
+    hull'ına dayanır, tek bir çapaklı köşeye değil. Şekle SADECE bu sanal
+    dikdörtgenin merkezinden geçen, karşılıklı kenar orta noktalarını
+    birleştiren (dolayısıyla kutunun bir ucundan diğer ucuna tam uzanan) İKİ
+    dik eksen çizgisi (En, Boy) çizilir/ölçülür — kaç köşesi olursa olsun
+    şekil başına tam olarak 2 ölçüm üretilir.
+    """
+    box = cv2.boxPoints(cv2.minAreaRect(contour)).astype(np.float64)
+    p0, p1, p2, p3 = box[0], box[1], box[2], box[3]
+
+    axes = (
+        ((p0 + p1) / 2.0, (p2 + p3) / 2.0),  # p0-p1 kenarına dik eksen (uzunluk = |p1-p2|)
+        ((p1 + p2) / 2.0, (p3 + p0) / 2.0),  # p1-p2 kenarına dik eksen (uzunluk = |p0-p1|)
     )
-    centroid = contour_centroid(contour)
+
     results: list[dict[str, Any]] = []
-
-    for idx, (p1, p2) in enumerate(edges):
-        mid = (p1 + p2) / 2.0
-        direction = p2 - p1
-        length = float(np.linalg.norm(direction))
-        if length < 1e-6:
+    for axis_idx, (p_from, p_to) in enumerate(axes):
+        length_px = float(np.linalg.norm(p_to - p_from))
+        if length_px < 1e-6:
             continue
-        direction = direction / length
-        normal = np.array([-direction[1], direction[0]], dtype=np.float64)
-
-        to_center = centroid - mid
-        if float(np.dot(normal, to_center)) < 0:
-            normal = -normal
-
-        opposite = opposite_point_on_contour(mid, normal, contour)
-        if opposite is None:
-            continue
-
-        length_px = float(np.linalg.norm(opposite - mid))
-        if length_px < float(cfg["min_edge_length_px"]) * 0.5:
-            continue
-
+        suffix = "width" if axis_idx == 0 else "height"
         results.append(
             {
-                "id": f"{id_prefix}_edge_{idx}",
+                "id": f"{id_prefix}_{suffix}",
                 "contour_type": "line",
-                "from_px": [float(mid[0]), float(mid[1])],
-                "to_px": [float(opposite[0]), float(opposite[1])],
+                "from_px": [float(p_from[0]), float(p_from[1])],
+                "to_px": [float(p_to[0]), float(p_to[1])],
                 "length_px": length_px,
                 "length_value": round(px_to_unit(length_px, pixels_per_mm, unit), 3),
             }
@@ -401,11 +326,11 @@ def classify_and_measure(
     unit: str,
     cfg: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    """docs/04-CV_PIPELINE.md §3 — çember veya düz-kenar ölçümleri."""
+    """docs/04-CV_PIPELINE.md §3 — çember veya minAreaRect (En/Boy) ölçümleri."""
     circ = circularity(contour)
     if circ >= float(cfg["circularity_threshold"]):
         return [measure_circle(contour, measurement_id, pixels_per_mm, unit)]
-    return measure_straight_edges(contour, measurement_id, pixels_per_mm, unit, cfg)
+    return measure_min_area_rect(contour, measurement_id, pixels_per_mm, unit)
 
 
 def _measure_objects(
@@ -436,14 +361,40 @@ def _measure_objects(
 
 _LABEL_COLOR = (11, 79, 158)  # BGR ~ #0B4F9E
 _LABEL_FONT = cv2.FONT_HERSHEY_SIMPLEX
-_LABEL_FONT_SCALE = 0.6
-_LABEL_FONT_THICKNESS = 2
-_LABEL_PAD_X = 6
-_LABEL_PAD_Y = 5
+# DÜZELTME 1 — 1000px yükseklik referans alınır (eski sabit 0.6/2/6/5
+# davranışıyla ~uyumlu); daha yüksek çözünürlükte (ör. 4K = 2160px) tüm
+# değerler orantılı büyür, böylece yazı/çizgi 4K fotoğrafta da okunur kalır.
+_LABEL_BASE_FONT_SCALE = 0.6
+_LABEL_BASE_PAD_X = 6
+_LABEL_BASE_PAD_Y = 5
+_LABEL_REFERENCE_HEIGHT_PX = 1000.0
 # Hershey fontları Türkçe karakterleri (ç, Ø) doğru basmaz — fotoğraf üstü
 # etiketler ASCII-güvenli kısaltma kullanır; yan paneldeki HTML listesi
 # (video_overlay.js / live.js) Unicode gösterime devam eder.
 _UNIT_ASCII = {"mm": "mm", "cm": "cm", "inç": "in"}
+
+
+def _label_style(frame_shape: tuple[int, int]) -> dict[str, Any]:
+    """docs/04-CV_PIPELINE.md §8 — 4K uyumluluğu için dinamik font/çizgi ölçeği.
+
+    Görüntü yüksekliğine göre bir çarpan (`scale`) hesaplanır; font boyutu,
+    kalınlık, dolgu ve çizgi kalınlığı bu çarpana göre büyütülür. 1000px'in
+    altındaki (düşük çözünürlük) görüntülerde eski sabit davranışla aynı
+    sonucu üretir (`scale == 1.0`).
+    """
+    height = float(frame_shape[0]) if frame_shape else _LABEL_REFERENCE_HEIGHT_PX
+    scale = max(1.0, height / _LABEL_REFERENCE_HEIGHT_PX)
+    return {
+        "scale": scale,
+        "font_scale": _LABEL_BASE_FONT_SCALE * scale,
+        "thickness": max(2, int(round(scale * 1.5))),
+        "pad_x": max(_LABEL_BASE_PAD_X, int(round(_LABEL_BASE_PAD_X * scale))),
+        "pad_y": max(_LABEL_BASE_PAD_Y, int(round(_LABEL_BASE_PAD_Y * scale))),
+        "line_thickness": max(2, int(round(scale * 2))),
+        "dot_radius": max(3, int(round(scale * 3))),
+        "leader_thickness": max(1, int(round(scale))),
+        "box_border_thickness": max(1, int(round(scale))),
+    }
 
 
 def _unit_ascii(unit: str) -> str:
@@ -475,11 +426,14 @@ def _measurement_anchor(m: dict[str, Any]) -> tuple[float, float]:
     return (float(mid[0]), float(mid[1]))
 
 
-def _text_box_size(text: str) -> tuple[float, float]:
+def _text_box_size(text: str, style: dict[str, Any]) -> tuple[float, float]:
     (tw, th), baseline = cv2.getTextSize(
-        text, _LABEL_FONT, _LABEL_FONT_SCALE, _LABEL_FONT_THICKNESS
+        text, _LABEL_FONT, style["font_scale"], style["thickness"]
     )
-    return float(tw + _LABEL_PAD_X * 2), float(th + baseline + _LABEL_PAD_Y * 2)
+    return (
+        float(tw + style["pad_x"] * 2),
+        float(th + baseline + style["pad_y"] * 2),
+    )
 
 
 def _overlap_area(
@@ -524,7 +478,8 @@ def plan_label_placements(
     çizgisiyle hangi ölçüme ait olduğu gösterilir.
     """
     h, w = frame_shape[:2]
-    base_step = max(18.0, min(w, h) * 0.02)
+    style = _label_style(frame_shape)
+    base_step = max(18.0 * style["scale"], min(w, h) * 0.02)
     placed: list[tuple[float, float, float, float]] = []
     plans: list[dict[str, Any]] = []
 
@@ -532,7 +487,7 @@ def plan_label_placements(
     ordered = sorted(measurements, key=lambda m: str(m.get("id", "")))
     for m in ordered:
         text = _label_text(m, unit)
-        tw, th = _text_box_size(text)
+        tw, th = _text_box_size(text, style)
         anchor = _measurement_anchor(m)
         is_circle = m.get("contour_type") == "circle"
 
@@ -568,30 +523,34 @@ def plan_label_placements(
                 "box": best_box,
                 "anchor": anchor,
                 "leader": leader,
+                "style": style,
             }
         )
     return plans
 
 
 def _draw_label(out: np.ndarray, plan: dict[str, Any]) -> None:
+    style = plan["style"]
     bx, by, bw, bh = plan["box"]
     x0, y0 = int(round(bx)), int(round(by))
     x1, y1 = int(round(bx + bw)), int(round(by + bh))
     if plan["leader"]:
         box_center = (int(round(bx + bw / 2)), int(round(by + bh / 2)))
         anchor_pt = (int(round(plan["anchor"][0])), int(round(plan["anchor"][1])))
-        cv2.line(out, anchor_pt, box_center, _LABEL_COLOR, 1, cv2.LINE_AA)
+        cv2.line(
+            out, anchor_pt, box_center, _LABEL_COLOR, style["leader_thickness"], cv2.LINE_AA
+        )
     cv2.rectangle(out, (x0, y0), (x1, y1), (255, 255, 255), -1)
-    cv2.rectangle(out, (x0, y0), (x1, y1), _LABEL_COLOR, 1)
-    text_origin = (x0 + _LABEL_PAD_X, y1 - _LABEL_PAD_Y - 3)
+    cv2.rectangle(out, (x0, y0), (x1, y1), _LABEL_COLOR, style["box_border_thickness"])
+    text_origin = (x0 + style["pad_x"], y1 - style["pad_y"] - 3)
     cv2.putText(
         out,
         plan["text"],
         text_origin,
         _LABEL_FONT,
-        _LABEL_FONT_SCALE,
+        style["font_scale"],
         _LABEL_COLOR,
-        _LABEL_FONT_THICKNESS,
+        style["thickness"],
         cv2.LINE_AA,
     )
 
@@ -604,19 +563,24 @@ def annotate_measurements(
     ADIM 1: etiketler artık sadece yan paneле değil, doğrudan fotoğraf üstüne
     (ilgili çizginin/çemberin yanına) çizilir; çakışan etiketler
     `plan_label_placements` ile birbirinden kaydırılır.
+
+    DÜZELTME 1: çizgi/çember kalınlığı ve etiket fontu, görüntü boyutuna göre
+    dinamik ölçeklenir (`_label_style`) — 4K fotoğraflarda sabit kalıp
+    okunmaz hale gelmez.
     """
     out = frame.copy()
+    style = _label_style(out.shape[:2])
     for m in measurements:
         if m.get("contour_type") == "circle":
             cx, cy = m["center_px"]
             r = float(m["diameter_px"]) / 2.0
             center = (int(round(cx)), int(round(cy)))
-            cv2.circle(out, center, int(round(r)), _LABEL_COLOR, 2)
-            cv2.circle(out, center, 3, _LABEL_COLOR, -1)
+            cv2.circle(out, center, int(round(r)), _LABEL_COLOR, style["line_thickness"])
+            cv2.circle(out, center, style["dot_radius"], _LABEL_COLOR, -1)
         elif m.get("contour_type") == "line":
             p1 = tuple(int(round(v)) for v in m["from_px"])
             p2 = tuple(int(round(v)) for v in m["to_px"])
-            cv2.line(out, p1, p2, _LABEL_COLOR, 2)
+            cv2.line(out, p1, p2, _LABEL_COLOR, style["line_thickness"])
 
     if measurements:
         for plan in plan_label_placements(measurements, unit, out.shape[:2]):

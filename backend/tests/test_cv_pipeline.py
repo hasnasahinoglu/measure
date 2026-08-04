@@ -22,10 +22,8 @@ from app.services import cv_pipeline  # noqa: E402
 def _default_cv_cfg(**overrides):
     base = {
         "circularity_threshold": 0.85,
-        "approx_epsilon_ratio": 0.01,
         "min_contour_area": 200,
         "max_contour_area": 0,
-        "min_edge_length_px": 15,
         "gaussian_blur_ksize": 5,
         "morph_kernel_size": 5,
         "morph_close_iterations": 1,
@@ -93,10 +91,47 @@ def test_rectangle_perpendicular_dimensions(ensure_cv_config):
     measurements = cv_pipeline.process_frame(frame, pixels_per_mm, "mm")
 
     lines = [m for m in measurements if m["contour_type"] == "line"]
-    assert len(lines) >= 2
+    # DÜZELTME 2 — minAreaRect zorlaması: her düz-kenarlı şekil için TAM
+    # OLARAK 2 ölçüm (En, Boy) üretilmeli; çapak/gürültü fazladan çizgi
+    # üretmemeli.
+    assert len(lines) == 2
     lengths = sorted(m["length_px"] for m in lines)
     assert any(abs(L - 100.0) < 8.0 for L in lengths)
     assert any(abs(L - 200.0) < 8.0 for L in lengths)
+
+
+def test_rectangle_with_burr_still_yields_two_lines(ensure_cv_config):
+    """DÜZELTME 2 — kenarındaki ufak çapak fazladan çizgi üretmemeli."""
+    frame = _blank()
+    x1, y1, x2, y2 = 220, 190, 420, 290
+    cv2.rectangle(frame, (x1, y1), (x2, y2), (255, 255, 255), -1)
+    # Üst kenara küçük bir "çapak" (burr) ekle — approxPolyDP'yi fazladan
+    # köşe üretmeye kışkırtır, ama minAreaRect buna dayanıklı olmalı.
+    cv2.rectangle(frame, (300, 185), (310, 191), (255, 255, 255), -1)
+
+    measurements = cv_pipeline.process_frame(frame, 10.0, "mm")
+    lines = [m for m in measurements if m["contour_type"] == "line"]
+    assert len(lines) == 2
+
+
+def test_min_area_rect_lines_span_full_extent_through_center():
+    """Çizilen iki eksen, sanal minAreaRect kutusunun merkezinden geçip
+    uçtan uca uzanmalı (boşlukta yarım kalmamalı)."""
+    contour = np.array(
+        [[[220, 190]], [[420, 190]], [[420, 290]], [[220, 290]]], dtype=np.int32
+    )
+    results = cv_pipeline.measure_min_area_rect(contour, "outer", 10.0, "mm")
+    assert len(results) == 2
+    lengths = sorted(r["length_px"] for r in results)
+    assert abs(lengths[0] - 100.0) < 1.0
+    assert abs(lengths[1] - 200.0) < 1.0
+    for r in results:
+        p1 = np.array(r["from_px"])
+        p2 = np.array(r["to_px"])
+        mid = (p1 + p2) / 2.0
+        # Her iki eksen de dikdörtgenin merkezine (320, 240) çok yakın olmalı.
+        assert abs(mid[0] - 320.0) < 1.0
+        assert abs(mid[1] - 240.0) < 1.0
 
 
 def test_concentric_washer_inner_outer_match(ensure_cv_config):
