@@ -247,12 +247,27 @@ def find_outer_and_inners(
     return objects[0]
 
 
+# def circularity(contour: np.ndarray) -> float:
+#     area = float(cv2.contourArea(contour))
+#     peri = float(cv2.arcLength(contour, True))
+#     if peri <= 0 or area <= 0:
+#         return 0.0
+#     return float(4.0 * math.pi * area / (peri * peri))
+
 def circularity(contour: np.ndarray) -> float:
-    area = float(cv2.contourArea(contour))
-    peri = float(cv2.arcLength(contour, True))
-    if peri <= 0 or area <= 0:
+    # 1. Konturun dış bükey kapsayıcısını (sanal paket lastiği) hesapla
+    hull = cv2.convexHull(contour)
+    
+    # 2. Alan ve çevreyi doğrudan konturdan değil, bu hull üzerinden hesapla
+    hull_area = float(cv2.contourArea(hull))
+    hull_peri = float(cv2.arcLength(hull, True))
+    
+    # 3. Sıfıra bölünme (ZeroDivisionError) koruması
+    if hull_peri <= 0 or hull_area <= 0:
         return 0.0
-    return float(4.0 * math.pi * area / (peri * peri))
+        
+    # 4. Kusursuz dairesellik formülünü döndür
+    return float(4.0 * math.pi * hull_area / (hull_peri * hull_peri))
 
 
 def measure_circle(

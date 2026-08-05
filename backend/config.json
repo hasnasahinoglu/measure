@@ -19,16 +19,16 @@
     "capture_jpeg_quality": 95
   },
   "calibration": {
-    "pixels_per_mm": 5.9890710382513666,
+    "pixels_per_mm": 37.5,
     "reference_object": "Disk3",
-    "reference_real_diameter_mm": 183.0,
-    "last_calibrated_at": "2026-08-04T02:33:30Z",
+    "reference_real_diameter_mm": 40.0,
+    "last_calibrated_at": "2026-08-05T23:28:19Z",
     "ui_circle_diameter_px": 1500.0,
     "ui_circle_step_px": 2.0,
     "ui_circle_move_step_px": 5.0
   },
   "cv_pipeline": {
-    "circularity_threshold": 0.89,
+    "circularity_threshold": 0.97,
     "min_contour_area": 500.0,
     "max_contour_area": 0.0,
     "gaussian_blur_ksize": 15,
@@ -59,7 +59,7 @@
     "line_hit_tolerance_px": 8.0
   },
   "settings": {
-    "unit": "mm"
+    "unit": "cm"
   },
   "pipeline_debug": {
     "preview_width_px": 1080,
