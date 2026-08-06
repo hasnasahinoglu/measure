@@ -40,6 +40,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "min_contour_area": 500,
         "max_contour_area": 0,
         "gaussian_blur_ksize": 5,
+        "use_morphology": True,
         "morph_kernel_size": 5,
         "morph_close_iterations": 1,
         "threshold_method": "otsu",

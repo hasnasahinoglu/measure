@@ -25,6 +25,7 @@ def _default_cv_cfg(**overrides):
         "min_contour_area": 200,
         "max_contour_area": 0,
         "gaussian_blur_ksize": 5,
+        "use_morphology": True,
         "morph_kernel_size": 5,
         "morph_close_iterations": 1,
         "threshold_method": "otsu",
@@ -260,6 +261,44 @@ def test_build_waterfall_no_object_returns_partial_steps(ensure_cv_config):
     assert result["detected"] is False
     assert result["measurements"] == []
     assert len(result["steps"]) >= 1
+
+
+def test_preprocess_skips_morphology_when_disabled(ensure_cv_config):
+    """use_morphology=False → apply_morphology hiç çağrılmamalı (bypass)."""
+    frame = _blank()
+    cv2.circle(frame, (320, 240), 100, (255, 255, 255), -1)
+
+    cfg_on = _default_cv_cfg(use_morphology=True)
+    cfg_off = _default_cv_cfg(use_morphology=False)
+
+    binary_on = cv_pipeline.preprocess(frame, cfg_on)
+    binary_off = cv_pipeline.preprocess(frame, cfg_off)
+
+    # Her iki durumda da nesne hâlâ algılanabilir olmalı (basit sentetik
+    # görüntüde morfoloji şart değil); iki çıktı bağımsız hesaplanabilmeli.
+    assert binary_on.shape == binary_off.shape
+    objects_on = cv_pipeline.find_objects(binary_on, cfg_on)
+    objects_off = cv_pipeline.find_objects(binary_off, cfg_off)
+    assert len(objects_on) >= 1
+    assert len(objects_off) >= 1
+
+
+def test_build_waterfall_omits_morphology_steps_when_disabled(ensure_cv_config):
+    frame = _blank()
+    cv2.circle(frame, (320, 240), 100, (255, 255, 255), -1)
+
+    cfg_on = _default_cv_cfg(use_morphology=True)
+    cfg_off = _default_cv_cfg(use_morphology=False)
+
+    result_on = cv_pipeline.build_waterfall(frame, cfg_on, pixels_per_mm=10.0, unit="mm")
+    result_off = cv_pipeline.build_waterfall(frame, cfg_off, pixels_per_mm=10.0, unit="mm")
+
+    names_on = [s["step"] for s in result_on["steps"]]
+    names_off = [s["step"] for s in result_off["steps"]]
+    assert any("Morfoloji" in n for n in names_on)
+    assert not any("Morfoloji" in n for n in names_off)
+    # Morfoloji devre dışıyken de nesne hâlâ bulunmalı (bypass, hata değil).
+    assert result_off["detected"] is True
 
 
 def test_annotate_measurements_smoke():

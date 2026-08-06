@@ -508,11 +508,11 @@ h1, h2, h3, strong {
   font-weight: 500;
 }
 
+/* Sağ üst köşe, navbar'ın hemen altı — "Ölç" (alt-orta FAB) ile çakışmaz. */
 .toast {
   position: fixed;
-  bottom: 28px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: calc(var(--navbar-height) + 12px);
+  right: 16px;
   background: var(--color-primary);
   color: var(--color-white);
   padding: 12px 20px;
@@ -520,7 +520,8 @@ h1, h2, h3, strong {
   z-index: 50;
   font-weight: 500;
   max-width: min(90vw, 420px);
-  text-align: center;
+  text-align: left;
+  box-shadow: 0 6px 18px rgba(11, 79, 158, 0.25);
 }
 
 /* Video + overlay */

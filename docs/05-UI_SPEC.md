@@ -21,10 +21,14 @@ Font: `Inter`, yedek `Segoe UI, system-ui, sans-serif`. Başlıklar `600` kalın
 - Sağ: **sayfa gezinme butonları** (`Kalibrasyon`, `Reçete / Pipeline`) + belirgin bir **Aktif Cisim/Reçete** dropdown'ı ve yanında CRUD butonları:
   - `Kalibrasyon` → Kalibrasyon sayfasını açar (§3) — artık Ayarlar panelinin bir alt maddesi DEĞİL, tamamen bağımsız bir sayfa.
   - `Reçete / Pipeline` → Reçete/Pipeline sayfasını açar (§3b) — geniş ekran, split-screen.
-  - **Reçete dropdown'u** (`— Reçete Seçilmedi —` varsayılan): seçim değiştiğinde `POST /api/recipes/{name}/activate` çağrılır; dönen `cv_pipeline`/kalibrasyon **tüm** açık formlara sayfa yenilenmeden anında uygulanır.
+  - **Reçete dropdown'u** (`— Reçete Seçilmedi —` varsayılan): seçim değiştiğinde `POST /api/recipes/{name}/activate` çağrılır; dönen `cv_pipeline`/kalibrasyon **tüm** açık formlara sayfa yenilenmeden anında uygulanır. Başarılı aktivasyonda bir toast bildirimi (§1b) gösterilir: **`Reçete etkinleştirildi: [Reçete İsmi] (Referans: [Referans Objesi İsmi])`** — reçetenin `reference_object` alanı boş/null ise parantez içi kısım hiç gösterilmez, sadece `Reçete etkinleştirildi: [Reçete İsmi]` yazılır (M13).
   - **`Yeni / Farklı Kaydet`**: isim soran bir modal açar (§3c); o anki canlı `cv_pipeline` + `pixels_per_mm` bu isimle kaydedilir.
   - **`Kaydet`**: aktif reçeteyi o anki canlı ayarlarla üzerine yazar (aktif reçete yoksa devre dışı).
   - **`Sil`**: aktif reçeteyi siler (aktif reçete yoksa devre dışı); canlı ayarlar değişmez.
+
+## 1b. Toast Bildirimleri (M13)
+
+Tüm geçici bildirimler (`showToast`, ör. "Reçete etkinleştirildi…", "Kalibrasyon kaydedildi.", hata mesajları) ekranın **sağ üst köşesinde**, navbar'ın hemen altında (`top: navbar-yüksekliği + 12px`, `right: 16px`) sabit konumda görünür. Önceki sürümde ekranın alt-orta kısmındaydı ve alt-orta sabit **"Ölç"** butonuyla görsel olarak çakışıyordu; bu konum operatörün birincil eylem butonunu her zaman görünür/erişilebilir tutar. Bildirim ~2.5 saniye sonra otomatik kaybolur (kalıcı sistem uyarıları için bkz. `app-banner`, ayrı bir bileşendir).
 
 ## 2. Ayarlar Paneli (☰ ile açılır) — Sadeleştirilmiş (M11)
 
@@ -52,6 +56,7 @@ Panelin altında bir bilgi notu, donanım/sunucu ayarlarının ve CV pipeline'ı
 **Layout:** Solda, `POST /api/calibration/capture` ile yakalanan **statik fotoğraf** (büyük) — ekran açılışında otomatik çekilir. Üzerinde:
 - Referans çemberi (ince mavi çizgi, `--color-primary`) + merkez noktası (küçük dolu daire). Açılışta fotoğrafın merkezinde başlar; konum pedi / klavye ok tuşlarıyla foto içinde taşınabilir (nesne merkezde değilse hizalama için).
 - Fotoğraf çekilirken (veya "Yeniden Çek" sırasında) yükleniyor overlay'i (§6) gösterilir.
+- **Otomatik Bul (M13):** Fotoğraf yüklendiği/değiştiği anda frontend arka planda `POST /api/calibration/auto-fit`'i çağırır (`03-API_SPEC.md` §2); dönen `cx`/`cy`/`r` değerleri çemberin state'ine doğrudan yazılır — operatör elle konumlandırmaya **başlamadan önce** çember genellikle zaten nesnenin dış çeperine oturmuş olur. Nesne henüz yerleştirilmemişse veya algılanamazsa istek sessizce yoksayılır (hata gösterilmez); operatör konum pedi/klavye ile her zaman elle ince ayar yapabilir — bu bir kolaylıktır, zorunlu adım değildir.
 
 **Sağ panel (dikey, görüntünün sağında):**
 - En üstte **"Yeniden Çek"** butonu (ikincil buton) — nesne henüz yerleştirilmemişse veya foto bulanıksa yeni bir kare yakalar.
@@ -75,7 +80,7 @@ Panelin altında bir bilgi notu, donanım/sunucu ayarlarının ve CV pipeline'ı
 - CV Pipeline formu, **işlem sırasına göre** dört `<details>` kartı halinde yukarıdan aşağıya dizilir:
   1. **Ön İşleme** — CLAHE aç/kapa (açıksa `clahe_clip_limit`/`clahe_tile_grid` görünür), `gaussian_blur_ksize`.
   2. **Eşikleme (Threshold)** — **radio-button grubu** "Eşikleme Tipi (birbirini dışlar)": `Otsu` | `Adaptive`; seçime göre sadece ilgili alanlar (`adaptive_block_size`/`adaptive_c`) görünür. Ardından Canny aç/kapa (açıksa `canny_low`/`canny_high`), ters çevirme checkbox'ı.
-  3. **Morfoloji** — `morph_kernel_size`, `morph_close_iterations`.
+  3. **Morfoloji** — `use_morphology` (aç/kapa checkbox, M13); açıksa `morph_kernel_size`, `morph_close_iterations` görünür. Kapatıldığında bu iki alan gizlenir VE şelale önizlemesi morfolojisiz (Close/Open adımları atlanmış) hâli gösterir — bazı ince/keskin kenarlı nesnelerde morfolojinin şekli bozmadığından emin olmak için kapatılabilir.
   4. **Kontur Tespiti** — `circularity_threshold`, `min_contour_area`, `max_contour_area`, kenar hariç tutma (açıksa `border_margin_px`), `object_selection` (`largest`/`all`). (`approx_epsilon_ratio`/`min_edge_length_px` kaldırıldı — çember olmayan şekiller artık `approxPolyDP` değil, çapağa dayanıklı `cv2.minAreaRect` ile ölçülür; bkz. `04-CV_PIPELINE.md` §4.)
 - Bu sıralama, `04-CV_PIPELINE.md` §1-2'deki gerçek işlem akışıyla birebir eşleşir — operatör "önce ne, sonra ne" mantığını görsel olarak takip eder.
 - Bir alan değiştiğinde (debounce ile) sağdaki şelale otomatik yeniden hesaplanır; formda **"Kaydet"**/"Kaydet" butonu YOKTUR — kaydetme her zaman navbar'daki Reçete CRUD butonlarıyla yapılır (§1).

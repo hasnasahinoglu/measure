@@ -162,3 +162,31 @@
 - [x] Testler: `test_rectangle_perpendicular_dimensions` tam olarak 2 çizgi bekleyecek şekilde güncellendi; yeni `test_rectangle_with_burr_still_yields_two_lines` (çapaklı dikdörtgen hâlâ 2 çizgi üretir) ve `test_min_area_rect_lines_span_full_extent_through_center` (eksenler kutunun merkezinden geçip uçtan uca uzanır) eklendi.
 - [x] Dokümanlar güncellendi: `04-CV_PIPELINE.md` §3/§4/§7/§8, `02-ARCHITECTURE.md` (config şeması), `05-UI_SPEC.md` §3b, `kumpas-m9-kullanici-rehberi.md` (config tablosu + M12 notu + test adımları).
 - [x] `pytest` tüm modüller yeşil (34/34); `test_recipes_api.py` fixture'ı gerçek kullanıcı verisiyle (kayıtlı `recipes.json`) çalışacak şekilde sağlamlaştırıldı (test öncesi boş duruma sıfırlanır, sonrasında orijinal geri yüklenir).
+
+## Milestone 13 — Toast Konumu, Opsiyonel Morfoloji, Kalibrasyon Otomatik-Bul
+
+> Gerçek donanım/operatör testinden gelen üç iyileştirme talebi: (1) toast
+> bildirimi alt-orta "Ölç" butonuyla çakışıyordu ve reçete aktivasyon mesajı
+> statikti; (2) morfoloji adımı her zaman zorunluydu, bazı ince/keskin kenarlı
+> nesnelerde şekli bozabiliyordu; (3) kalibrasyon çemberini nesneye elle
+> oturtmak operatör için zahmetliydi. Detaylar: `05-UI_SPEC.md` §1/§1b/§3,
+> `04-CV_PIPELINE.md` §1/§6.1/§9.
+
+### 1 — Toast Konumu ve Dinamik Reçete Mesajı
+- [x] `style.css`: `.toast` alt-orta (`bottom`+`translateX(-50%)`) yerine sağ üst köşeye (`top: navbar-yüksekliği + 12px`, `right: 16px`) taşındı — artık alt-orta sabit `.fab-button-measure` ("Ölç") ile çakışmıyor (`05-UI_SPEC.md` §1b).
+- [x] `recipes.js`: `activateRecipe` — toast mesajı statik `"... (pixels_per_mm dahil)"` yerine dinamik `Reçete etkinleştirildi: [Reçete İsmi] (Referans: [Referans Objesi İsmi])` formatına çevrildi; `reference_object` boş/null ise parantez kısmı hiç eklenmez.
+
+### 2 — Morfoloji Adımının İsteğe Bağlı (Toggle) Yapılması
+- [x] `schemas.py` (`CvPipelineConfig`) + `config_defaults.py` + `config.json`: `use_morphology: bool = True` alanı eklendi.
+- [x] `cv_pipeline.py`: `preprocess()` ve `build_waterfall()` içindeki morfoloji bloğu `if cfg.get("use_morphology", True):` koşuluna alındı; `false` ise adım tamamen atlanır (binary maske doğrudan eşiklemeden kontur tespitine geçer), şelalede `"3. Morfoloji - Close/Open"` adımları hiç üretilmez.
+- [x] `routers/diagnostics.py`: `_cv_pipeline_summary` anahtar listesine `use_morphology` eklendi.
+- [x] Frontend (`index.html`, Reçete/Pipeline sayfası §3 Morfoloji): "Morfoloji uygula" checkbox'ı eklendi (`data-path="cv_pipeline.use_morphology"`); kapatıldığında `morph_kernel_size`/`morph_close_iterations` alanları mevcut `data-show-if` mekanizmasıyla gizlenir ve şelale önizlemesi otomatik yeniden hesaplanır.
+- [x] Testler: `test_cv_pipeline.py` → `test_preprocess_skips_morphology_when_disabled`, `test_build_waterfall_omits_morphology_steps_when_disabled`.
+
+### 3 — Kalibrasyon Ekranı Otomasyonu (Auto-Fit)
+- [x] Backend: `routers/calibration.py` → `POST /api/calibration/auto-fit` — sıfırdan CV mantığı yazılmadı; mevcut `cv_pipeline._pipeline_config()` / `preprocess()` / `find_objects()` çağrılır, en büyük (alan) dış kontur için `cv2.minEnclosingCircle` hesaplanır, `{cx, cy, r}` piksel olarak döner (ölçüm/birim dönüşümü yok). Kamera yoksa 503, nesne yoksa 404.
+- [x] `schemas.py`: `CalibrationAutoFitResponse` eklendi.
+- [x] Frontend: `calibration.js` → `autoFitCalibrationCircle()` — `captureCalibrationPhoto()` başarılı olduğu her an (ilk açılış + "Yeniden Çek") arka planda çağrılır; dönen `cx`/`cy`/`r` doğrudan çemberin state'ine (`circleCenterX`/`circleCenterY`/`circleDiameterPx`) yazılır. Hata/nesne-yok durumunda sessizce yoksayılır — operatör her zaman elle konumlandırabilir.
+- [x] Testler: `test_calibration_api.py` (yeni dosya) → kamerasız 503, en büyük konturu bulma (küçük gürültü konturunu değil), nesne yoksa 404.
+- [x] Dokümanlar güncellendi: `03-API_SPEC.md` §2 (`auto-fit` endpoint), `04-CV_PIPELINE.md` §1/§6.1/§9, `05-UI_SPEC.md` §1/§1b/§3, `02-ARCHITECTURE.md` (config şeması `use_morphology`).
+- [x] `pytest` tüm modüller yeşil (39/39).

@@ -194,8 +194,9 @@
 
           <details class="settings-section" open>
             <summary>3. Morfoloji</summary>
-            <label class="settings-field"><span>morph_kernel_size</span><input type="number" data-path="cv_pipeline.morph_kernel_size" min="1" max="51" /></label>
-            <label class="settings-field"><span>morph_close_iterations</span><input type="number" data-path="cv_pipeline.morph_close_iterations" min="1" max="20" /></label>
+            <label class="settings-check"><input type="checkbox" data-path="cv_pipeline.use_morphology" /> Morfoloji uygula (Close + Open ile boşluk/gürültü temizliği)</label>
+            <label class="settings-field cv-conditional" data-show-if="cv_pipeline.use_morphology"><span>morph_kernel_size</span><input type="number" data-path="cv_pipeline.morph_kernel_size" min="1" max="51" /></label>
+            <label class="settings-field cv-conditional" data-show-if="cv_pipeline.use_morphology"><span>morph_close_iterations</span><input type="number" data-path="cv_pipeline.morph_close_iterations" min="1" max="20" /></label>
           </details>
 
           <details class="settings-section" open>

@@ -19,19 +19,20 @@
     "capture_jpeg_quality": 95
   },
   "calibration": {
-    "pixels_per_mm": 37.5,
-    "reference_object": "Disk3",
-    "reference_real_diameter_mm": 40.0,
+    "pixels_per_mm": 6.0130718954248366,
+    "reference_object": "Tabak",
+    "reference_real_diameter_mm": 153.0,
     "last_calibrated_at": "2026-08-05T23:28:19Z",
     "ui_circle_diameter_px": 1500.0,
     "ui_circle_step_px": 2.0,
     "ui_circle_move_step_px": 5.0
   },
   "cv_pipeline": {
-    "circularity_threshold": 0.97,
+    "circularity_threshold": 0.89,
     "min_contour_area": 500.0,
     "max_contour_area": 0.0,
     "gaussian_blur_ksize": 15,
+    "use_morphology": true,
     "morph_kernel_size": 5,
     "morph_close_iterations": 1,
     "threshold_method": "otsu",

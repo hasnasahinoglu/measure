@@ -34,6 +34,7 @@ def _cv_pipeline_summary(pipe: dict[str, Any]) -> dict[str, Any]:
         "min_contour_area",
         "max_contour_area",
         "gaussian_blur_ksize",
+        "use_morphology",
         "morph_kernel_size",
         "morph_close_iterations",
         "use_canny",

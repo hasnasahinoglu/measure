@@ -135,6 +135,36 @@ function calibrationLoop() {
   rafId = requestAnimationFrame(calibrationLoop);
 }
 
+/**
+ * ADIM 3 — Otomatik Bul: standart cv_pipeline (backend) ile bulunan en büyük
+ * konturun piksel merkez/yarıçapını kalibrasyon çemberine doğrudan uygular.
+ * Arka planda çalışır — nesne henüz yoksa veya bulunamazsa sessizce yoksayılır,
+ * operatör her zaman elle ayarlayabilir (bu otomasyon sadece bir kolaylıktır).
+ */
+async function autoFitCalibrationCircle() {
+  const { img } = getCalibrationElements();
+  try {
+    const res = await fetch(`${API_BASE}/api/calibration/auto-fit`, { method: "POST" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (
+      typeof data.cx !== "number" ||
+      typeof data.cy !== "number" ||
+      typeof data.r !== "number" ||
+      data.r <= 0
+    ) {
+      return;
+    }
+    circleCenterX = data.cx;
+    circleCenterY = data.cy;
+    circleDiameterPx = data.r * 2;
+    clampCircleInFrame(img);
+    updateDiameterReadout();
+  } catch (_) {
+    /* arka plan otomasyonu — sessiz başarısızlık, operatör elle konumlandırır */
+  }
+}
+
 async function captureCalibrationPhoto() {
   const { img } = getCalibrationElements();
   calibrationPhotoReady = false;
@@ -149,6 +179,7 @@ async function captureCalibrationPhoto() {
     circleCenterY = null;
     if (img) img.src = `data:image/jpeg;base64,${data.photo_base64}`;
     calibrationPhotoReady = true;
+    autoFitCalibrationCircle();
   } catch (err) {
     showToast(err.message || "Fotoğraf çekilemedi");
   } finally {

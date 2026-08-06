@@ -76,7 +76,8 @@ kontrol edin.
 | `circularity_threshold` | Bir konturun "çember" mi "düz kenar" mı sayılacağı eşiği | Yuvarlak nesne "line" olarak algılanıyorsa düşürün; düz kenarlı nesne "circle" algılanıyorsa yükseltin |
 | `min_contour_area` / `max_contour_area` | Çok küçük (gürültü) / çok büyük (arka plan) konturları eleme | Nesne algılanmıyorsa `min` düşürün; arka plan nesne sanılıyorsa `max` girin |
 | `gaussian_blur_ksize` | Ön işleme bulanıklaştırma | Gürültülü görüntüde artırın |
-| `morph_kernel_size`, `morph_close_iterations` | Binary maskedeki boşluk/gürültü temizleme | Nesne içinde sahte delikler varsa `morph_close_iterations` artırın |
+| `use_morphology` | Morfoloji (Close+Open) adımını aç/kapat (**M13**, varsayılan `true`) | İnce/keskin kenarlı nesnenin şekli morfoloji ile bozuluyorsa `false` yapıp deneyin |
+| `morph_kernel_size`, `morph_close_iterations` | Binary maskedeki boşluk/gürültü temizleme (`use_morphology=true` iken geçerli) | Nesne içinde sahte delikler varsa `morph_close_iterations` artırın |
 | `threshold_method` | `otsu` / `adaptive` | Sabit aydınlatmada `otsu`, değişken aydınlatmada `adaptive` deneyin |
 | `adaptive_block_size`, `adaptive_c` | Adaptive threshold parametreleri | `adaptive` seçiliyken ince ayar |
 | `use_canny`, `canny_low`, `canny_high` | Kenar tabanlı algılama (alternatif) | Threshold yöntemi işe yaramazsa deneyin |
@@ -97,6 +98,14 @@ kontrol edin.
 > (`04-CV_PIPELINE.md` §4). Ayrıca fotoğraf üstü yazı/çizgi kalınlığı artık
 > görüntü çözünürlüğüne göre otomatik büyür (§8) — 4K fotoğrafta da okunur
 > kalır, ek bir ayar gerekmez.
+>
+> **M13:** Morfoloji artık isteğe bağlı (`use_morphology`, checkbox olarak
+> Reçete/Pipeline sayfasında). Kapatıldığında şelalede `"3. Morfoloji"` kartları
+> hiç görünmez ve eşikleme çıktısı doğrudan kontur tespitine geçer. Ayrıca
+> Kalibrasyon ekranı artık fotoğraf her değiştiğinde arka planda
+> `POST /api/calibration/auto-fit` çağırıp çemberi nesnenin dış çeperine
+> otomatik oturtur (`04-CV_PIPELINE.md` §6.1) — elle konumlandırma hâlâ mümkün
+> ve gerektiğinde kullanılabilir.
 >
 > **M11:** Bu alanları artık Ayarlar Paneli'nden değil, navbar'daki **"Reçete /
 > Pipeline"** sayfasından değiştirirsiniz — değişiklik yaptığınız anda sağdaki
@@ -139,6 +148,12 @@ karenin üzerine çizim yapılıp tek bir 4K fotoğraf olarak döner
 1. Kalibrasyon ekranını açın; `POST /api/calibration/capture` ile alınan
    statik 4K fotoğraf yükleniyor mu, çember foto üzerinde ortalanmış mı
    kontrol edin. Gerekirse "Yeniden Çek" ile fotoğrafı yenileyin.
+1b. **M13 — Otomatik Bul:** Referans nesne fotoğrafta görünür haldeyse, foto
+   yüklendikten kısa bir süre sonra çemberin **kendiliğinden** nesnenin dış
+   çeperine oturup oturmadığını gözlemleyin (arka planda `POST
+   /api/calibration/auto-fit` çağrılır). Nesne henüz yerleştirilmemişse çember
+   hareket etmez (sessizce yoksayılır) — bu bir hata değildir, elle
+   konumlandırmaya devam edebilirsiniz.
 2. 1 TL ile kalibre edin, `pixels_per_mm` config'e yazıldı mı bakın.
 
 ### Adım 2 — Burst ölçüm tekli (M3 çekirdek + M10)
@@ -212,13 +227,21 @@ kontur nesneyi doğru sarıyor mu görsel olarak kontrol edin.
 2. Sol kolonda `threshold_method`'u `Otsu` ↔ `Adaptive` arasında değiştirin;
    ilgili alanların (adaptive_block_size/adaptive_c) gösterilip/gizlendiğini
    ve sağdaki şelalenin debounce ile güncellendiğini kontrol edin.
+2b. **M13:** "Morfoloji" bölümündeki "Morfoloji uygula" checkbox'ını kapatın;
+   `morph_kernel_size`/`morph_close_iterations` alanlarının gizlendiğini ve
+   şelalede `"3. Morfoloji - Close/Open"` kartlarının artık HİÇ görünmediğini
+   (bir sonraki kart doğrudan Kontur Tespiti'ne geçmeli) doğrulayın.
 3. Navbar'dan **"Yeni / Farklı Kaydet"** ile bir reçete oluşturun (ör.
    "Test Reçetesi"); o anki `pixels_per_mm` değerinin reçeteye kaydedildiğini
    (`GET /api/recipes` ile) doğrulayın.
 4. Kalibrasyonu değiştirip (farklı bir `pixels_per_mm` üretecek şekilde) başka
    bir reçete daha kaydedin; navbar dropdown'undan ilk reçeteye geri dönüp
    `pixels_per_mm`'in **otomatik** olarak o reçetenin değerine döndüğünü,
-   yeniden kalibrasyon istenmediğini doğrulayın.
+   yeniden kalibrasyon istenmediğini doğrulayın. **M13:** Bu sırada çıkan
+   bildirimin ekranın **sağ üst köşesinde** (navbar'ın altında, "Ölç" butonunu
+   kapatmadan) göründüğünü ve `Reçete etkinleştirildi: [İsim] (Referans:
+   [Referans Nesne İsmi])` formatında (referans nesnesi yoksa sadece isim)
+   olduğunu doğrulayın.
 5. Aktif reçeteyi **"Sil"** ile silin; canlı ayarların (config.json)
    değişmediğini, sadece navbar seçiminin sıfırlandığını doğrulayın.
 
@@ -244,6 +267,8 @@ kontur nesneyi doğru sarıyor mu görsel olarak kontrol edin.
 | Arka plan nesne sanılıyor | `cv_pipeline.max_contour_area` |
 | Küçük nesne algılanmıyor | `cv_pipeline.min_contour_area` (düşür) |
 | Nesne içinde sahte delik/boşluk | `cv_pipeline.morph_close_iterations` |
+| Morfoloji ince/keskin kenarlı nesnenin şeklini bozuyor | `cv_pipeline.use_morphology: false` (M13, adımı tamamen atlar) |
+| Kalibrasyon çemberi otomatik oturmuyor/yanlış nesneye oturuyor | Referans nesnenin fotoğrafta net göründüğünden emin olun; auto-fit de aynı `cv_pipeline` eşiklerini kullanır (`invert_binary`/`min_contour_area` deneyin) |
 | Metal parlaması ölçümü bozuyor | `cv_pipeline.use_clahe: true` |
 | Burst ölçüm sonucu tutarsız (yüksek stddev) | `measurement.burst_frame_count` artır (daha çok kare → daha sağlam medyan) |
 | Burst sırasında sık `INSUFFICIENT_VALID_FRAMES` | `measurement.burst_min_valid_frames` düşür veya `burst_capture_interval_ms` artır |
@@ -272,6 +297,9 @@ kontur nesneyi doğru sarıyor mu görsel olarak kontrol edin.
 - [ ] Reçete/Pipeline sayfası — şelale önizlemesi debounce ile güncelleniyor, radio-group koşullu alanlar doğru
 - [ ] Ölçüm sonucu fotoğrafındaki etiketler çakışmıyor (akıllı yerleşim)
 - [ ] Görsel tutarlılık tüm ekranlarda sağlanmış (vizör, kalibrasyon, ayarlar, manuel, reçete/pipeline)
+- [ ] Toast bildirimleri sağ üst köşede, "Ölç" butonunu kapatmıyor; reçete aktivasyon mesajı dinamik (isim + referans) (M13)
+- [ ] `use_morphology: false` iken morfoloji adımı gerçekten atlanıyor (şelalede kart yok) (M13)
+- [ ] Kalibrasyon ekranında "Otomatik Bul" çemberi nesneye pikselsel olarak oturtuyor (M13)
 
 Her madde geçtikçe `docs/06-TASKS.md`'deki ilgili milestone'u `[~]`'den
 kesin `[x]`'e çevirtin (kod yazan AI'ya tek satırlık bir onay promptuyla

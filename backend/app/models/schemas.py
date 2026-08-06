@@ -60,6 +60,16 @@ class CalibrationStatusResponse(BaseModel):
     ui_circle_move_step_px: float = 5
 
 
+class CalibrationAutoFitResponse(BaseModel):
+    """POST /api/calibration/auto-fit — standart cv_pipeline ile bulunan en
+    büyük konturun minEnclosingCircle'ı (piksel). Ölçüm/birim dönüşümü yok —
+    kalibrasyon çemberini nesneye otomatik oturtmak için ham piksel verisi."""
+
+    cx: float
+    cy: float
+    r: float
+
+
 # --- Ayarlar / tam config (03-API_SPEC.md §3) ---
 
 class ManualMeasureConfig(BaseModel):
@@ -109,6 +119,7 @@ class CvPipelineConfig(BaseModel):
     min_contour_area: float = Field(500, ge=0)
     max_contour_area: float = Field(0, ge=0)
     gaussian_blur_ksize: int = Field(5, ge=1, le=51)
+    use_morphology: bool = True
     morph_kernel_size: int = Field(5, ge=1, le=51)
     morph_close_iterations: int = Field(1, ge=1, le=20)
     threshold_method: Literal["otsu", "adaptive"] = "otsu"

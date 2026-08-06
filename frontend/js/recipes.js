@@ -82,7 +82,10 @@ async function activateRecipe(name) {
     await refreshCalibrationStatus();
     populateRecipeSelect();
     refreshRecipeScreenActiveLabel();
-    showToast(`Reçete etkinleştirildi: ${data.active_recipe_name} (pixels_per_mm dahil)`);
+
+    const refObj = data.config?.calibration?.reference_object;
+    const refSuffix = refObj && String(refObj).trim() ? ` (Referans: ${refObj})` : "";
+    showToast(`Reçete etkinleştirildi: ${data.active_recipe_name}${refSuffix}`);
 
     const recipeScreen = document.getElementById("recipe-screen");
     if (recipeScreen && !recipeScreen.classList.contains("hidden")) {

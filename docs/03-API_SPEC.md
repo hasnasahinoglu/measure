@@ -38,8 +38,17 @@ Kalibrasyon ekranı açıldığında (veya "Yeniden Çek" ile) ham/tam çözün�
 }
 ```
 
+### `POST /api/calibration/auto-fit`
+**M13 — "Otomatik Bul":** `/capture` ile alınan fotoğraf ekrana geldikten hemen sonra frontend tarafından arka planda çağrılır. Sıfırdan bir CV mantığı YAZILMAZ — standart `cv_pipeline` altyapısı (`_pipeline_config`, `preprocess`, `find_objects`) aynı config ile çalıştırılır; bulunan en büyük (alan) dış kontur için `cv2.minEnclosingCircle` hesaplanır. Ölçüm/birim dönüşümü yapılmaz, sadece ham piksel merkez/yarıçap döner — frontend bu değerleri kalibrasyon çemberinin (overlay) state'ine doğrudan yazar.
+
+**Response:**
+```json
+{ "cx": 1923.4, "cy": 1077.8, "r": 210.6 }
+```
+Nesne bulunamazsa **404** `NO_OBJECT_DETECTED`, kamera yoksa **503** `CAMERA_NOT_AVAILABLE` döner — her iki durumda da frontend sessizce yoksayar (operatör her zaman elle konumlandırabilir; bu sadece bir kolaylıktır, zorunlu bir adım değildir).
+
 ### `POST /api/calibration/set`
-Kullanıcı, yakalanan fotoğraf üzerinde referans çemberi (+/− butonları **veya** doğrudan piksel çapı girişi, ok tuşlarıyla/basılı-tutmayla konum) ayarlayıp onayladığında çağrılır. `pixel_diameter`, capture fotoğrafının piksel uzayındadır. `reference_object` operatörün Kalibrasyon ekranında serbestçe yazdığı isimdir (M11 — kod içinde "1 TL" hardcode değildir); gönderilmezse mevcut isim korunur.
+Kullanıcı, yakalanan fotoğraf üzerinde referans çemberi (+/− butonları **veya** doğrudan piksel çapı girişi, ok tuşlarıyla/basılı-tutmayla konum, **veya** yukarıdaki "Otomatik Bul" sonucu) ayarlayıp onayladığında çağrılır. `pixel_diameter`, capture fotoğrafının piksel uzayındadır. `reference_object` operatörün Kalibrasyon ekranında serbestçe yazdığı isimdir (M11 — kod içinde "1 TL" hardcode değildir); gönderilmezse mevcut isim korunur.
 
 **Request:**
 ```json

@@ -131,8 +131,9 @@ def preprocess(frame: np.ndarray, cfg: Optional[dict[str, Any]] = None) -> np.nd
     binary = apply_threshold(blurred, cfg)
     binary = apply_canny_overlay(blurred, binary, cfg)
     binary = apply_invert(binary, cfg)
-    _, opened = apply_morphology(binary, cfg)
-    return opened
+    if cfg.get("use_morphology", True):
+        _, binary = apply_morphology(binary, cfg)
+    return binary
 
 
 def touches_border(
@@ -795,12 +796,13 @@ def build_waterfall(
             }
         )
 
-    t0 = time.perf_counter()
-    closed, opened = apply_morphology(binary, cfg)
-    dt_ms = (time.perf_counter() - t0) * 1000.0
-    steps.append({"step": "3. Morfoloji - Close", "time_ms": dt_ms / 2.0, "image": _to_bgr(closed)})
-    steps.append({"step": "3. Morfoloji - Open", "time_ms": dt_ms / 2.0, "image": _to_bgr(opened)})
-    binary = opened
+    if cfg.get("use_morphology", True):
+        t0 = time.perf_counter()
+        closed, opened = apply_morphology(binary, cfg)
+        dt_ms = (time.perf_counter() - t0) * 1000.0
+        steps.append({"step": "3. Morfoloji - Close", "time_ms": dt_ms / 2.0, "image": _to_bgr(closed)})
+        steps.append({"step": "3. Morfoloji - Open", "time_ms": dt_ms / 2.0, "image": _to_bgr(opened)})
+        binary = opened
 
     t0 = time.perf_counter()
     reject_stats: dict[str, Any] = {}
