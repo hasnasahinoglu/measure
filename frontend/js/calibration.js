@@ -3,17 +3,28 @@
  * Vizör yerine POST /api/calibration/capture ile alınan ham 4K fotoğraf üzerinde
  * çalışır (docs/02-ARCHITECTURE.md) — pixels_per_mm burst ölçümle aynı çözünürlük
  * uzayında hesaplanır. Çap: +/- ; konum: ok tuşları / butonlar (foto içinde).
+ *
+ * Otomatik Bul: fotoğraf düşer düşmez POST /api/calibration/auto-fit çağrılır;
+ * dönen cx/cy/r ham (raw) piksel uzayındadır. Ekrana çizim:
+ *   scaleFactor = displayWidth / raw_width
+ *   screenCx = cx * scaleFactor  (draw sırasında)
+ * State (circleCenterX/Y, circleDiameterPx) her zaman RAW uzayda tutulur —
+ * Onayla → pixel_diameter doğru kalibrasyon matematiği için ham olmalıdır.
  */
 
 let circleDiameterPx = 300;
 let circleStepPx = 2;
 let circleMoveStepPx = 5;
-/** Natural image coords; null → merkez */
+/** Natural / raw image coords; null → merkez */
 let circleCenterX = null;
 let circleCenterY = null;
+/** Son capture/auto-fit ham boyutları — naturalWidth henüz 0 iken ölçek için */
+let photoRawWidth = 0;
+let photoRawHeight = 0;
 let rafId = null;
 let detachOverlayResize = null;
 let calibrationPhotoReady = false;
+let autoFitSeq = 0;
 
 function parseRealValue(raw, fallback) {
   const trimmed = (raw || "").trim();
@@ -37,21 +48,46 @@ function setCalibrationLoading(on) {
   el.setAttribute("aria-hidden", on ? "false" : "true");
 }
 
+function photoNaturalWidth(img) {
+  return img?.naturalWidth || photoRawWidth || 0;
+}
+
+function photoNaturalHeight(img) {
+  return img?.naturalHeight || photoRawHeight || 0;
+}
+
 function ensureCircleCenter(img) {
-  if (!img?.naturalWidth) return;
+  const w = photoNaturalWidth(img);
+  const h = photoNaturalHeight(img);
+  if (!w || !h) return;
   if (circleCenterX == null || circleCenterY == null) {
-    circleCenterX = img.naturalWidth / 2;
-    circleCenterY = img.naturalHeight / 2;
+    circleCenterX = w / 2;
+    circleCenterY = h / 2;
   }
 }
 
-function clampCircleInFrame(img) {
-  if (!img?.naturalWidth) return;
+function clampCircleInFrame(width, height) {
+  if (!width || !height) return;
+  if (circleCenterX == null || circleCenterY == null) return;
   const r = circleDiameterPx / 2;
-  const maxX = img.naturalWidth - r;
-  const maxY = img.naturalHeight - r;
+  const maxX = width - r;
+  const maxY = height - r;
   circleCenterX = Math.min(Math.max(r, circleCenterX), Math.max(r, maxX));
   circleCenterY = Math.min(Math.max(r, circleCenterY), Math.max(r, maxY));
+}
+
+/**
+ * Ekran ölçeği: displayWidth / raw_width.
+ * naturalWidth henüz decode olmamışsa backend'den gelen raw_* kullanılır.
+ */
+function getCalibrationScale(img, canvas) {
+  const displayW = canvas?.width || img?.clientWidth || 0;
+  const displayH = canvas?.height || img?.clientHeight || 0;
+  const rawW = photoNaturalWidth(img);
+  const rawH = photoNaturalHeight(img);
+  const sx = rawW > 0 && displayW > 0 ? displayW / rawW : 1;
+  const sy = rawH > 0 && displayH > 0 ? displayH / rawH : 1;
+  return { sx, sy, rawW, rawH, displayW, displayH };
 }
 
 function drawCalibrationCircle() {
@@ -62,26 +98,28 @@ function drawCalibrationCircle() {
   if (!width || !height) return;
 
   ensureCircleCenter(img);
-  clampCircleInFrame(img);
+  clampCircleInFrame(photoNaturalWidth(img), photoNaturalHeight(img));
 
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, width, height);
 
-  const sx = getOverlayScaleX(img, canvas);
-  const sy = getOverlayScaleY(img, canvas);
-  const radius = (circleDiameterPx / 2) * sx;
-  const cx = circleCenterX * sx;
-  const cy = circleCenterY * sy;
+  if (circleCenterX == null || circleCenterY == null) return;
+
+  const { sx, sy } = getCalibrationScale(img, canvas);
+  // Kullanıcı formülü: finalCx = response.cx * (displayWidth / raw_width)
+  const finalCx = circleCenterX * sx;
+  const finalCy = circleCenterY * sy;
+  const finalR = (circleDiameterPx / 2) * sx;
 
   ctx.strokeStyle = "#0B4F9E";
   ctx.lineWidth = Math.max(2, width / 640);
   ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.arc(finalCx, finalCy, finalR, 0, Math.PI * 2);
   ctx.stroke();
 
   ctx.fillStyle = "#0B4F9E";
   ctx.beginPath();
-  ctx.arc(cx, cy, Math.max(3, width / 320), 0, Math.PI * 2);
+  ctx.arc(finalCx, finalCy, Math.max(3, width / 320), 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -90,11 +128,6 @@ function updateDiameterReadout() {
   if (el && document.activeElement !== el) el.value = String(Math.round(circleDiameterPx));
 }
 
-/**
- * ADIM 2 — Konumlandırma butonlarında long-press: fare basılı tutulduğu sürece
- * `onTick` sürekli tekrar çağrılır (operatör 50 px için 50 kez tıklamak zorunda
- * kalmasın). İlk tetikleme anında, ardından kısa bir gecikmeyle tekrarlar.
- */
 function attachLongPress(el, onTick, { intervalMs = 60, initialDelayMs = 300 } = {}) {
   if (!el) return;
   let repeatTimer = null;
@@ -127,7 +160,7 @@ function moveCircle(dx, dy) {
   ensureCircleCenter(img);
   circleCenterX += dx;
   circleCenterY += dy;
-  clampCircleInFrame(img);
+  clampCircleInFrame(photoNaturalWidth(img), photoNaturalHeight(img));
 }
 
 function calibrationLoop() {
@@ -136,37 +169,79 @@ function calibrationLoop() {
 }
 
 /**
- * ADIM 3 — Otomatik Bul: standart cv_pipeline (backend) ile bulunan en büyük
- * konturun piksel merkez/yarıçapını kalibrasyon çemberine doğrudan uygular.
- * Arka planda çalışır — nesne henüz yoksa veya bulunamazsa sessizce yoksayılır,
- * operatör her zaman elle ayarlayabilir (bu otomasyon sadece bir kolaylıktır).
+ * Fotoğrafın <img> üzerinde decode edilmesini bekler — naturalWidth/Height
+ * hazır olmadan çizim ölçeği bozulmasın diye.
  */
-async function autoFitCalibrationCircle() {
+function waitForPhotoDecode(img) {
+  if (!img) return Promise.resolve();
+  if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      img.removeEventListener("load", done);
+      img.removeEventListener("error", done);
+      resolve();
+    };
+    img.addEventListener("load", done);
+    img.addEventListener("error", done);
+    if (typeof img.decode === "function") {
+      img.decode().then(done).catch(done);
+    }
+  });
+}
+
+/**
+ * Backend Otsu + minEnclosingCircle → çemberi ham piksel uzayında kilitle.
+ * Ekran ölçeği draw sırasında: scaleFactor = displayWidth / raw_width.
+ */
+async function autoFitCalibrationCircle(expectedSeq) {
   const { img } = getCalibrationElements();
+  const seq = expectedSeq ?? autoFitSeq;
   try {
     const res = await fetch(`${API_BASE}/api/calibration/auto-fit`, { method: "POST" });
-    if (!res.ok) return;
+    if (seq !== autoFitSeq) return; // daha yeni bir capture geldi
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      console.warn("[kalibrasyon] Otomatik Bul başarısız:", res.status, err.message || err.code || "");
+      showToast(err.message || "Otomatik Bul: nesne algılanamadı — elle konumlandırın");
+      return;
+    }
     const data = await res.json();
+    if (seq !== autoFitSeq) return;
     if (
       typeof data.cx !== "number" ||
       typeof data.cy !== "number" ||
       typeof data.r !== "number" ||
-      data.r <= 0
+      !(data.r > 0)
     ) {
+      console.warn("[kalibrasyon] Otomatik Bul: geçersiz yanıt", data);
       return;
     }
+
+    // Ham (raw) uzay — Onayla için pixel_diameter doğru kalsın
     circleCenterX = data.cx;
     circleCenterY = data.cy;
     circleDiameterPx = data.r * 2;
-    clampCircleInFrame(img);
+
+    if (Number(data.raw_width) > 0) photoRawWidth = Number(data.raw_width);
+    if (Number(data.raw_height) > 0) photoRawHeight = Number(data.raw_height);
+    if (img?.naturalWidth > 0) photoRawWidth = img.naturalWidth;
+    if (img?.naturalHeight > 0) photoRawHeight = img.naturalHeight;
+
+    clampCircleInFrame(photoRawWidth, photoRawHeight);
     updateDiameterReadout();
-  } catch (_) {
-    /* arka plan otomasyonu — sessiz başarısızlık, operatör elle konumlandırır */
+    drawCalibrationCircle();
+    console.info(
+      "[kalibrasyon] Otomatik Bul kilitlendi:",
+      { cx: circleCenterX, cy: circleCenterY, d: circleDiameterPx, rawW: photoRawWidth, rawH: photoRawHeight }
+    );
+  } catch (err) {
+    console.warn("[kalibrasyon] Otomatik Bul isteği başarısız:", err);
   }
 }
 
 async function captureCalibrationPhoto() {
   const { img } = getCalibrationElements();
+  const seq = ++autoFitSeq; // önceki auto-fit'i geçersiz kıl
   calibrationPhotoReady = false;
   setCalibrationLoading(true);
   try {
@@ -175,11 +250,22 @@ async function captureCalibrationPhoto() {
     if (!res.ok) {
       throw new Error(data.message || "Fotoğraf çekilemedi");
     }
+
     circleCenterX = null;
     circleCenterY = null;
-    if (img) img.src = `data:image/jpeg;base64,${data.photo_base64}`;
+    photoRawWidth = Number(data.width) || 0;
+    photoRawHeight = Number(data.height) || 0;
+
+    if (img) {
+      img.src = `data:image/jpeg;base64,${data.photo_base64}`;
+      await waitForPhotoDecode(img);
+      if (img.naturalWidth > 0) photoRawWidth = img.naturalWidth;
+      if (img.naturalHeight > 0) photoRawHeight = img.naturalHeight;
+    }
+
     calibrationPhotoReady = true;
-    autoFitCalibrationCircle();
+    // Fotoğraf arayüze düştüğü an — kullanıcı müdahalesi beklemeden auto-fit
+    await autoFitCalibrationCircle(seq);
   } catch (err) {
     showToast(err.message || "Fotoğraf çekilemedi");
   } finally {
@@ -193,6 +279,8 @@ function openCalibrationScreen() {
   circleMoveStepPx = state.uiCircleMoveStepPx || 5;
   circleCenterX = null;
   circleCenterY = null;
+  photoRawWidth = 0;
+  photoRawHeight = 0;
   calibrationPhotoReady = false;
   updateDiameterReadout();
 
@@ -298,7 +386,6 @@ document.addEventListener("DOMContentLoaded", () => {
     circleDiameterPx = Math.max(circleStepPx, circleDiameterPx - circleStepPx);
     updateDiameterReadout();
   });
-  // ADIM 2 — çap artık +/- yanında doğrudan klavyeden de yazılabilir.
   const diameterInput = document.getElementById("cal-diameter-value");
   diameterInput?.addEventListener("change", (e) => {
     const v = Number.parseFloat(e.target.value);
@@ -306,7 +393,6 @@ document.addEventListener("DOMContentLoaded", () => {
     updateDiameterReadout();
   });
 
-  // ADIM 2 — konum butonları: basılı tutarak sürekli hareket (long-press).
   attachLongPress(document.getElementById("cal-move-up"), () => moveCircle(0, -circleMoveStepPx));
   attachLongPress(document.getElementById("cal-move-down"), () => moveCircle(0, circleMoveStepPx));
   attachLongPress(document.getElementById("cal-move-left"), () => moveCircle(-circleMoveStepPx, 0));

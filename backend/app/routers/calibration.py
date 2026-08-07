@@ -4,13 +4,17 @@ Kalibrasyon router — docs/03-API_SPEC.md §2
 Kalibrasyon canlı/vizör akışı üzerinden DEĞİL, `POST /calibration/capture` ile
 alınan tek bir ham (4K) fotoğraf üzerinden yapılır — burst ölçümle aynı
 çözünürlük uzayında olması (pixels_per_mm tutarlılığı) için (docs/02-ARCHITECTURE.md).
+
+`auto-fit`, capture ile AYNI kareyi kullanır (`calibration_capture_state`) —
+aksi halde ekranda görünen fotoğraf ile analiz edilen kare farklı olur ve
+çember nesneye oturmaz.
 """
 
 from __future__ import annotations
 
 import asyncio
 import base64
-from typing import Any, Optional
+from typing import Optional
 
 import cv2
 import numpy as np
@@ -25,9 +29,10 @@ from app.models.schemas import (
     CalibrationSetResponse,
     CalibrationStatusResponse,
 )
+from app.services import calibration_capture_state
 from app.services.calibration_service import calibration_service
 from app.services.camera_service import camera_service
-from app.services.cv_pipeline import _pipeline_config, find_objects, preprocess
+from app.services.cv_pipeline import to_grayscale
 
 router = APIRouter()
 
@@ -44,22 +49,79 @@ def _camera_unavailable() -> JSONResponse:
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse(status_code=status, content={"error": True, "code": code, "message": message})
+    return JSONResponse(
+        status_code=status, content={"error": True, "code": code, "message": message}
+    )
 
 
-def _largest_enclosing_circle(
-    frame: np.ndarray, cfg: dict[str, Any]
-) -> Optional[tuple[float, float, float]]:
-    """Standart pipeline (preprocess + find_objects) ile en büyük dış konturun
-    minEnclosingCircle'ı — sıfırdan CV mantığı yazılmaz, mevcut altyapı kullanılır.
+def _best_contour_on_binary(
+    binary: np.ndarray,
+) -> Optional[tuple[float, float, float, float]]:
+    """Tek bir binary maskede en mantıklı dış konturu seçer.
+
+    Dönüş: (cx, cy, r, area) veya None. Tam kareyi kaplayan / çok küçük
+    konturlar elenir (Otsu polaritesi yanlışsa sık görülen hata).
     """
-    binary = preprocess(frame, cfg)
-    objects = find_objects(binary, cfg)
-    if not objects:
+    contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
         return None
-    outer, _inners = max(objects, key=lambda obj: cv2.contourArea(obj[0]))
-    (cx, cy), r = cv2.minEnclosingCircle(outer)
-    return float(cx), float(cy), float(r)
+
+    h, w = binary.shape[:2]
+    frame_area = float(h * w)
+    min_area = max(100.0, frame_area * 0.0005)  # ~%0.05 — gürültü
+    max_area = frame_area * 0.92  # neredeyse tüm kare = zemin/kenar, nesne değil
+
+    best: Optional[tuple[float, float, float, float]] = None
+    for contour in contours:
+        area = float(cv2.contourArea(contour))
+        if area < min_area or area > max_area:
+            continue
+        (cx, cy), r = cv2.minEnclosingCircle(contour)
+        if r <= 1.0:
+            continue
+        if best is None or area > best[3]:
+            best = (float(cx), float(cy), float(r), area)
+    return best
+
+
+def _largest_enclosing_circle_otsu(
+    frame: np.ndarray,
+) -> Optional[tuple[float, float, float]]:
+    """Kalibrasyon için bağımsız, deterministik nesne tespiti.
+
+    1. grayscale
+    2. hafif blur
+    3. KESİN Otsu eşikleme
+    4. her iki polaritede (normal + ters) kontur ara — hangisinde daha
+       mantıklı (kareyi doldurmayan, en büyük alanlı) nesne varsa onu seç
+    5. cv2.minEnclosingCircle
+    """
+    gray = to_grayscale(frame) if frame.ndim == 3 else frame
+    blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+    _, binary = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+
+    candidates = []
+    for mask in (binary, cv2.bitwise_not(binary)):
+        hit = _best_contour_on_binary(mask)
+        if hit is not None:
+            candidates.append(hit)
+
+    if not candidates:
+        return None
+
+    # En büyük alanlı aday (her iki polariteden)
+    cx, cy, r, _area = max(candidates, key=lambda c: c[3])
+    return cx, cy, r
+
+
+def _resolve_auto_fit_frame() -> Optional[np.ndarray]:
+    """Önce son capture karesi; yoksa kameradan anlık kare."""
+    frame = calibration_capture_state.get_capture_frame()
+    if frame is not None:
+        return frame
+    if not camera_service.is_available():
+        return None
+    return camera_service.get_latest_frame()
 
 
 @router.get("/status", response_model=CalibrationStatusResponse)
@@ -69,13 +131,22 @@ async def calibration_status():
 
 @router.post("/capture", response_model=CalibrationCaptureResponse)
 async def calibration_capture():
-    """Kalibrasyon ekranı için ham/tam çözünürlük (4K) fotoğraf yakalar."""
+    """Kalibrasyon ekranı için ham/tam çözünürlük (4K) fotoğraf yakalar.
+
+    Yakalanan kare bellekte saklanır — hemen ardından çağrılan auto-fit AYNI
+    fotoğraf üzerinde çalışır (yeni kamera karesi değil).
+    """
     if not camera_service.is_available():
         return _camera_unavailable()
-    frame = camera_service.get_latest_frame()
+    frame = await asyncio.to_thread(camera_service.get_latest_frame)
     if frame is None:
         return _camera_unavailable()
-    jpeg = camera_service.encode_jpeg(frame, camera_service.capture_jpeg_quality)
+
+    calibration_capture_state.set_capture_frame(frame)
+
+    jpeg = await asyncio.to_thread(
+        camera_service.encode_jpeg, frame, camera_service.capture_jpeg_quality
+    )
     if jpeg is None:
         return _camera_unavailable()
     height, width = frame.shape[:2]
@@ -90,25 +161,27 @@ async def calibration_capture():
 async def calibration_auto_fit():
     """Kalibrasyon çemberini nesnenin dış çeperine otomatik oturtur.
 
-    Sıfırdan bir CV mantığı yazılmaz: standart `cv_pipeline` altyapısı
-    (`_pipeline_config`, `preprocess`, `find_objects` — aynı gürültü eleme/
-    eşikleme ayarları) kullanılır. En büyük (alan) dış kontur için
-    `cv2.minEnclosingCircle` çalıştırılır; ölçüm/birim dönüşümü YAPILMAZ,
-    sadece ham piksel merkez/yarıçap döner (docs/03-API_SPEC.md §2).
+    Otsu + findContours + minEnclosingCircle. Analiz, mümkünse son
+    `/capture` karesi üzerindedir (ekrandaki fotoğrafla birebir). Yanıtta
+    `raw_width`/`raw_height` zorunludur — frontend ölçeklemesi için.
     """
-    if not camera_service.is_available():
-        return _camera_unavailable()
-    frame = await asyncio.to_thread(camera_service.get_latest_frame)
+    frame = await asyncio.to_thread(_resolve_auto_fit_frame)
     if frame is None:
         return _camera_unavailable()
 
-    cfg = _pipeline_config()
-    result = await asyncio.to_thread(_largest_enclosing_circle, frame, cfg)
+    height, width = frame.shape[:2]
+    result = await asyncio.to_thread(_largest_enclosing_circle_otsu, frame)
     if result is None:
-        return _error(404, "NO_OBJECT_DETECTED", errmsg.NO_OBJECT_DETECTED)
+        return _error(404, "NO_OBJECT_DETECTED", errmsg.CALIBRATION_AUTO_FIT_NO_OBJECT)
 
     cx, cy, r = result
-    return {"cx": cx, "cy": cy, "r": r}
+    return {
+        "cx": cx,
+        "cy": cy,
+        "r": r,
+        "raw_width": int(width),
+        "raw_height": int(height),
+    }
 
 
 @router.post("/set", response_model=CalibrationSetResponse)

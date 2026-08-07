@@ -39,12 +39,16 @@ Kalibrasyon ekranı açıldığında (veya "Yeniden Çek" ile) ham/tam çözün�
 ```
 
 ### `POST /api/calibration/auto-fit`
-**M13 — "Otomatik Bul":** `/capture` ile alınan fotoğraf ekrana geldikten hemen sonra frontend tarafından arka planda çağrılır. Sıfırdan bir CV mantığı YAZILMAZ — standart `cv_pipeline` altyapısı (`_pipeline_config`, `preprocess`, `find_objects`) aynı config ile çalıştırılır; bulunan en büyük (alan) dış kontur için `cv2.minEnclosingCircle` hesaplanır. Ölçüm/birim dönüşümü yapılmaz, sadece ham piksel merkez/yarıçap döner — frontend bu değerleri kalibrasyon çemberinin (overlay) state'ine doğrudan yazar.
+**"Otomatik Bul":** `/capture` ile alınan fotoğraf ekrana geldikten hemen sonra frontend tarafından arka planda çağrılır. Analiz, mümkünse **son `/capture` karesinin bellekteki kopyası** üzerinde yapılır (`calibration_capture_state`) — böylece ekranda görünen fotoğraf ile auto-fit karesi birebir aynıdır (yeni kamera karesi değil).
+
+> **M14/M15:** Aktif Reçete'nin `cv_pipeline` ayarlarından BAĞIMSIZ, sabit mantık: gri ton → hafif `GaussianBlur` → **Otsu** (`cv2.THRESH_OTSU`) → her iki polaritede (`binary` ve `~binary`) `cv2.findContours(..., RETR_EXTERNAL)` → kareyi doldurmayan en büyük alanlı kontur → `cv2.minEnclosingCircle`. Alan/kenar filtreleri, blur miktarı, morfoloji YOKTUR — bunlar reçeteye özel ayarlardır ve kalibrasyonu etkilememelidir.
 
 **Response:**
 ```json
-{ "cx": 1923.4, "cy": 1077.8, "r": 210.6 }
+{ "cx": 1923.4, "cy": 1077.8, "r": 210.6, "raw_width": 3840, "raw_height": 2160 }
 ```
+`raw_width`/`raw_height`, analiz edilen ham karenin piksel boyutudur — frontend, çemberi ekrana ölçeklerken (`displayWidth / raw_width`) veya kırparken tarayıcının `<img>` elementinin `naturalWidth`'i henüz decode edilmemiş olabileceği (yarış durumu) riskine karşı bu değerlere güvenir.
+
 Nesne bulunamazsa **404** `NO_OBJECT_DETECTED`, kamera yoksa **503** `CAMERA_NOT_AVAILABLE` döner — her iki durumda da frontend sessizce yoksayar (operatör her zaman elle konumlandırabilir; bu sadece bir kolaylıktır, zorunlu bir adım değildir).
 
 ### `POST /api/calibration/set`

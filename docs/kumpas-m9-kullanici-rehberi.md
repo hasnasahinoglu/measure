@@ -107,6 +107,16 @@ kontrol edin.
 > otomatik oturtur (`04-CV_PIPELINE.md` §6.1) — elle konumlandırma hâlâ mümkün
 > ve gerektiğinde kullanılabilir.
 >
+> **M14 (Otomatik Bul düzeltmesi):** M13'teki `auto-fit` aktif Reçete'nin
+> `cv_pipeline` ayarlarını (threshold/invert/alan filtreleri) kullandığından,
+> kalibrasyon referans nesnesi aktif reçeteninkinden farklı görününce çember
+> hiç oturmuyordu. **M14** bunu, reçeteden tamamen bağımsız SABİT bir mantığa
+> çevirdi: gri ton → hafif blur → **Otsu** eşikleme → beyaz/siyah hangisinin
+> "nesne" olduğunu otomatik tespit eden **polarite düzeltmesi** → en dış
+> konturlardan en büyüğü → `minEnclosingCircle`. Artık hangi reçete yüklü
+> olursa olsun, hangi nesne açık/koyu zeminde olursa olsun aynı şekilde
+> çalışır — `cv_pipeline` ayarlarını değiştirmenize gerek yoktur.
+>
 > **M11:** Bu alanları artık Ayarlar Paneli'nden değil, navbar'daki **"Reçete /
 > Pipeline"** sayfasından değiştirirsiniz — değişiklik yaptığınız anda sağdaki
 > Şelale (Waterfall) önizlemesinde canlı olarak görürsünüz (kaydetmeden önce
@@ -148,12 +158,16 @@ karenin üzerine çizim yapılıp tek bir 4K fotoğraf olarak döner
 1. Kalibrasyon ekranını açın; `POST /api/calibration/capture` ile alınan
    statik 4K fotoğraf yükleniyor mu, çember foto üzerinde ortalanmış mı
    kontrol edin. Gerekirse "Yeniden Çek" ile fotoğrafı yenileyin.
-1b. **M13 — Otomatik Bul:** Referans nesne fotoğrafta görünür haldeyse, foto
-   yüklendikten kısa bir süre sonra çemberin **kendiliğinden** nesnenin dış
-   çeperine oturup oturmadığını gözlemleyin (arka planda `POST
-   /api/calibration/auto-fit` çağrılır). Nesne henüz yerleştirilmemişse çember
-   hareket etmez (sessizce yoksayılır) — bu bir hata değildir, elle
-   konumlandırmaya devam edebilirsiniz.
+1b. **Otomatik Bul (M13, M14'te düzeltildi):** Referans nesne fotoğrafta
+   görünür haldeyse, foto yüklendikten kısa bir süre sonra çemberin
+   **kendiliğinden** nesnenin dış çeperine oturup oturmadığını gözlemleyin
+   (arka planda `POST /api/calibration/auto-fit` çağrılır — sabit Otsu +
+   polarite düzeltmesi kullanır, hangi Reçete aktif olursa olsun aynı şekilde
+   çalışmalıdır). Nesne henüz yerleştirilmemişse çember hareket etmez
+   (sessizce yoksayılır, tarayıcı konsoluna `[kalibrasyon] Otomatik Bul...`
+   uyarısı düşer) — bu bir hata değildir, elle konumlandırmaya devam
+   edebilirsiniz. Çember hiç oturmuyorsa: nesnenin zeminle net kontrastlı
+   olduğundan emin olun ve tarayıcı konsolunu (F12) kontrol edin.
 2. 1 TL ile kalibre edin, `pixels_per_mm` config'e yazıldı mı bakın.
 
 ### Adım 2 — Burst ölçüm tekli (M3 çekirdek + M10)
@@ -268,7 +282,7 @@ kontur nesneyi doğru sarıyor mu görsel olarak kontrol edin.
 | Küçük nesne algılanmıyor | `cv_pipeline.min_contour_area` (düşür) |
 | Nesne içinde sahte delik/boşluk | `cv_pipeline.morph_close_iterations` |
 | Morfoloji ince/keskin kenarlı nesnenin şeklini bozuyor | `cv_pipeline.use_morphology: false` (M13, adımı tamamen atlar) |
-| Kalibrasyon çemberi otomatik oturmuyor/yanlış nesneye oturuyor | Referans nesnenin fotoğrafta net göründüğünden emin olun; auto-fit de aynı `cv_pipeline` eşiklerini kullanır (`invert_binary`/`min_contour_area` deneyin) |
+| Kalibrasyon çemberi otomatik oturmuyor/yanlış nesneye oturuyor | **M14:** auto-fit artık `cv_pipeline` ayarlarından bağımsız (sabit Otsu + polarite düzeltmesi); önce nesnenin zeminle net kontrastlı ve kadraj içinde olduğundan emin olun, tarayıcı konsolunu (F12) kontrol edin — hâlâ sorun varsa elle konumlandırıp devam edin |
 | Metal parlaması ölçümü bozuyor | `cv_pipeline.use_clahe: true` |
 | Burst ölçüm sonucu tutarsız (yüksek stddev) | `measurement.burst_frame_count` artır (daha çok kare → daha sağlam medyan) |
 | Burst sırasında sık `INSUFFICIENT_VALID_FRAMES` | `measurement.burst_min_valid_frames` düşür veya `burst_capture_interval_ms` artır |
@@ -299,7 +313,7 @@ kontur nesneyi doğru sarıyor mu görsel olarak kontrol edin.
 - [ ] Görsel tutarlılık tüm ekranlarda sağlanmış (vizör, kalibrasyon, ayarlar, manuel, reçete/pipeline)
 - [ ] Toast bildirimleri sağ üst köşede, "Ölç" butonunu kapatmıyor; reçete aktivasyon mesajı dinamik (isim + referans) (M13)
 - [ ] `use_morphology: false` iken morfoloji adımı gerçekten atlanıyor (şelalede kart yok) (M13)
-- [ ] Kalibrasyon ekranında "Otomatik Bul" çemberi nesneye pikselsel olarak oturtuyor (M13)
+- [ ] Kalibrasyon ekranında "Otomatik Bul" çemberi nesneye pikselsel olarak oturtuyor — açık VE koyu zeminli nesnelerle, farklı Reçeteler aktifken de test edildi (M13/M14)
 
 Her madde geçtikçe `docs/06-TASKS.md`'deki ilgili milestone'u `[~]`'den
 kesin `[x]`'e çevirtin (kod yazan AI'ya tek satırlık bir onay promptuyla

@@ -190,3 +190,22 @@
 - [x] Testler: `test_calibration_api.py` (yeni dosya) → kamerasız 503, en büyük konturu bulma (küçük gürültü konturunu değil), nesne yoksa 404.
 - [x] Dokümanlar güncellendi: `03-API_SPEC.md` §2 (`auto-fit` endpoint), `04-CV_PIPELINE.md` §1/§6.1/§9, `05-UI_SPEC.md` §1/§1b/§3, `02-ARCHITECTURE.md` (config şeması `use_morphology`).
 - [x] `pytest` tüm modüller yeşil (39/39).
+
+## Milestone 14 — Kalibrasyon Otomatik-Bul Düzeltmesi (Reçeteden Bağımsız Otsu)
+
+> Gerçek donanım testinde M13'teki "Otomatik Bul" çemberi hâlâ nesneye
+> oturmuyordu. Kök neden: endpoint aktif Reçete'nin `cv_pipeline` ayarlarını
+> (`_pipeline_config`/`preprocess`/`find_objects`) yeniden kullanıyordu, ama
+> kalibrasyon referans nesnesi (ör. madeni para) aktif reçetenin ölçtüğü
+> nesneden (`invert_binary`/`threshold_method`/dar `min_contour_area` gibi o
+> nesneye özel ayarlarla) tamamen farklı görünebiliyordu — hatta nesne
+> `RETR_CCOMP` hiyerarşisinde "iç kontur" (delik) sayılıp bulunamıyordu.
+> Detaylar: `03-API_SPEC.md` §2, `04-CV_PIPELINE.md` §6.1.
+
+- [x] Backend: `routers/calibration.py` → `_largest_enclosing_circle_otsu(frame)` eklendi (eski `_largest_enclosing_circle(frame, cfg)` kaldırıldı) — aktif Reçete'nin `cv_pipeline` ayarlarından TAMAMEN BAĞIMSIZ: gri ton → sabit `GaussianBlur(5x5)` → sabit **Otsu** eşikleme → beyaz piksel çoğunluktaysa maskeyi ters çeviren **otomatik polarite düzeltmesi** (nesnenin kareyi azınlıkta kapladığı varsayımıyla, açık/koyu zemin farketmeksizin doğru tarafı seçer) → `cv2.findContours(..., cv2.RETR_EXTERNAL, ...)` (iç/dış hiyerarşi karmaşası yok) → alanca en büyük kontur → `cv2.minEnclosingCircle`.
+- [x] `schemas.py`: `CalibrationAutoFitResponse`'a `raw_width`/`raw_height` (int) eklendi — analiz edilen ham karenin piksel boyutu.
+- [x] `routers/calibration.py`: `/auto-fit` yanıtına `raw_width`/`raw_height` eklendi (frame.shape'ten); 404 mesajı yeni `error_messages.CALIBRATION_AUTO_FIT_NO_OBJECT`'e çevrildi (kalibrasyona özel, `cv_pipeline` ayarı önerisi içermez).
+- [x] Frontend: `calibration.js` → `clampCircleInFrame(width, height)` artık `img` yerine açık genişlik/yükseklik parametresi alıyor (imza değişikliği; tüm çağrı yerleri güncellendi) — `autoFitCalibrationCircle()` artık backend'den gelen `raw_width`/`raw_height`'i kullanıyor, `img.naturalWidth`'in henüz decode edilmemiş olma riskine (yarış durumu) bağımlı değil. `cx`/`cy`/`r` NATURAL piksel uzayında DEĞİŞTİRİLMEDEN saklanıyor — ekstra bir `displayWidth/rawWidth` çarpanı UYGULANMIYOR (çift ölçekleme + yanlış `pixel_diameter` göndermeyi önlemek için; ölçekleme zaten çizim anında `getOverlayScaleX/Y` ile yapılıyor). Hata ayıklama için `console.warn` eklendi.
+- [x] Testler: `test_calibration_api.py` yeniden yazıldı — `cv_pipeline` config kurulumu kaldırıldı (artık ilgisiz); parlak-nesne/koyu-zemin VE koyu-nesne/parlak-zemin (polarite düzeltmesi) senaryoları, `raw_width`/`raw_height` doğrulaması, ve aktif reçetenin aşırı uç ayarlarının (`invert_binary=true`, `threshold_method=adaptive`, `min_contour_area=10_000_000`) auto-fit'i ETKİLEMEDİĞİNİ kanıtlayan özel bir regresyon testi eklendi.
+- [x] Dokümanlar güncellendi: `03-API_SPEC.md` §2, `04-CV_PIPELINE.md` §6.1, `05-UI_SPEC.md` §3, `kumpas-m9-kullanici-rehberi.md`.
+- [x] `pytest` tüm modüller yeşil (41/41).

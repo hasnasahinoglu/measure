@@ -27,6 +27,12 @@ NO_OBJECT_DETECTED = (
     "(ayrıntı için backend loglarına bakın)."
 )
 
+CALIBRATION_AUTO_FIT_NO_OBJECT = (
+    "Otomatik Bul: referans nesne fotoğrafta algılanamadı. Nesnenin net, "
+    "kadrajın içinde ve zeminle kontrastlı olduğundan emin olun; gerekirse "
+    "'Yeniden Çek' ile fotoğrafı yenileyin veya çemberi elle konumlandırın."
+)
+
 RECIPE_NOT_FOUND = "Reçete bulunamadı: {name}"
 
 RECIPE_ALREADY_EXISTS = (

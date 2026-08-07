@@ -61,13 +61,17 @@ class CalibrationStatusResponse(BaseModel):
 
 
 class CalibrationAutoFitResponse(BaseModel):
-    """POST /api/calibration/auto-fit — standart cv_pipeline ile bulunan en
-    büyük konturun minEnclosingCircle'ı (piksel). Ölçüm/birim dönüşümü yok —
-    kalibrasyon çemberini nesneye otomatik oturtmak için ham piksel verisi."""
+    """POST /api/calibration/auto-fit — Otsu eşikleme + `cv2.findContours` ile
+    bulunan en büyük (alan) konturun `minEnclosingCircle`'ı (piksel). Ölçüm/
+    birim dönüşümü yok. `raw_width`/`raw_height`, analiz edilen ham karenin
+    boyutudur — frontend'in kendi `img.naturalWidth`'ine güvenmeden (yükleme
+    zamanlaması riski) doğru ölçek/kırpma sınırını hesaplaması içindir."""
 
     cx: float
     cy: float
     r: float
+    raw_width: int
+    raw_height: int
 
 
 # --- Ayarlar / tam config (03-API_SPEC.md §3) ---
