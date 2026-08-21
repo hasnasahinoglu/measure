@@ -1,103 +1,71 @@
-"""
-RecipeService — Cisim/Reçete CRUD + aktifleştirme.
+"""Reçete servisi — hangi reçetenin aktif olduğunu yönetir.
 
-docs/02-ARCHITECTURE.md, docs/03-API_SPEC.md §6, docs/04-CV_PIPELINE.md §6.1.
-
-Bir reçete = {name, reference_object, reference_real_diameter_mm,
-pixels_per_mm, cv_pipeline}. `pixels_per_mm` KASITLI OLARAK reçetenin bir
-parçasıdır (optik perspektif hatası — farklı cisim/fikstür farklı çalışma
-mesafesi demektir, dolayısıyla farklı piksel/mm oranı). Aktifleştirme,
-cv_pipeline + kalibrasyon oranını TEK adımda canlı `config.json`'a yazar;
-operatörden yeniden kalibrasyon istenmez.
+Reçeteler kod modülüdür (`app/recipes/parts/`), veri değildir: eklenmez,
+silinmez, düzenlenmez. Arayüzün yaptığı tek şey listeden birini **seçmektir**;
+seçim `config.json` → `measurement.active_recipe` içinde saklanır.
 """
 
 from __future__ import annotations
 
-from copy import deepcopy
+import logging
 from typing import Any, Optional
 
-from app.models.schemas import FullConfigModel, RecipeSavePayload
-from app.recipes_loader import load_recipes, save_recipes
-from app.services import settings_service
-from app.services.calibration_service import calibration_service
+from app.config_loader import load_config, update_config_section
+from app.recipes.base import MeasurementRecipe
+from app.recipes.registry import RecipeNotFoundError, registry
+
+logger = logging.getLogger(__name__)
+
+SECTION = "measurement"
+KEY = "active_recipe"
 
 
-class RecipeNotFoundError(Exception):
-    def __init__(self, name: str) -> None:
-        self.name = name
-        super().__init__(f"Reçete bulunamadı: {name}")
+def available_recipes() -> list[dict[str, Any]]:
+    """Açılır liste için kayıtlı tüm reçetelerin üst verisi."""
+    return registry.describe_all()
 
 
-class RecipeAlreadyExistsError(Exception):
-    def __init__(self, name: str) -> None:
-        self.name = name
-        super().__init__(f"Reçete zaten var: {name}")
+def get_active_name() -> Optional[str]:
+    """Config'teki aktif reçete adı; kayıtlı değilse ilk reçeteye düşer."""
+    configured = str(load_config().get(SECTION, {}).get(KEY) or "").strip()
+    names = registry.names()
+    if configured and configured in names:
+        return configured
+    if configured:
+        logger.warning(
+            "Aktif reçete '%s' kayıtlı değil — %s kullanılacak.",
+            configured,
+            names[0] if names else "(yok)",
+        )
+    return names[0] if names else None
 
 
-def _find(recipes: list[dict[str, Any]], name: str) -> Optional[dict[str, Any]]:
-    return next((r for r in recipes if r.get("name") == name), None)
+def get_active_recipe() -> MeasurementRecipe:
+    """Aktif reçete örneği; hiç reçete yoksa `RecipeNotFoundError`."""
+    name = get_active_name()
+    if name is None:
+        raise RecipeNotFoundError("kayıtlı reçete yok")
+    return registry.get(name)
 
 
-def list_recipes() -> dict[str, Any]:
-    data = load_recipes()
+def resolve_recipe(name: Optional[str] = None) -> MeasurementRecipe:
+    """Verilen adı çözer; ad yoksa aktif reçeteyi döner."""
+    if name:
+        return registry.get(name)
+    return get_active_recipe()
+
+
+def activate(name: str) -> dict[str, Any]:
+    """Aktif reçeteyi değiştirir ve yeni durumu döner."""
+    recipe = registry.get(name)
+    update_config_section(SECTION, {KEY: recipe.name})
+    logger.info("Aktif reçete: %s (%s)", recipe.name, recipe.display_name)
+    return state()
+
+
+def state() -> dict[str, Any]:
+    """`GET /api/recipes` gövdesi."""
     return {
-        "active_recipe_name": data.get("active_recipe_name"),
-        "recipes": data.get("recipes", []),
+        "active_recipe": get_active_name(),
+        "recipes": available_recipes(),
     }
-
-
-def create_recipe(name: str, payload: RecipeSavePayload) -> dict[str, Any]:
-    data = load_recipes()
-    recipes = data.setdefault("recipes", [])
-    if _find(recipes, name) is not None:
-        raise RecipeAlreadyExistsError(name)
-    record = {"name": name, **payload.model_dump(mode="json")}
-    recipes.append(record)
-    save_recipes(data)
-    return list_recipes()
-
-
-def overwrite_recipe(name: str, payload: RecipeSavePayload) -> dict[str, Any]:
-    data = load_recipes()
-    recipes = data.setdefault("recipes", [])
-    existing = _find(recipes, name)
-    if existing is None:
-        raise RecipeNotFoundError(name)
-    existing.update(payload.model_dump(mode="json"))
-    save_recipes(data)
-    return list_recipes()
-
-
-def delete_recipe(name: str) -> dict[str, Any]:
-    data = load_recipes()
-    recipes = data.setdefault("recipes", [])
-    if _find(recipes, name) is None:
-        raise RecipeNotFoundError(name)
-    data["recipes"] = [r for r in recipes if r.get("name") != name]
-    if data.get("active_recipe_name") == name:
-        data["active_recipe_name"] = None
-    save_recipes(data)
-    return list_recipes()
-
-
-def activate_recipe(name: str) -> dict[str, Any]:
-    """cv_pipeline + pixels_per_mm + referans bilgisini canlı config'e uygular."""
-    data = load_recipes()
-    recipes = data.get("recipes", [])
-    recipe = _find(recipes, name)
-    if recipe is None:
-        raise RecipeNotFoundError(name)
-
-    recipe = deepcopy(recipe)
-    settings_service.update_full_config({"cv_pipeline": recipe["cv_pipeline"]})
-    calibration_service.apply_recipe_calibration(
-        pixels_per_mm=float(recipe["pixels_per_mm"]),
-        reference_object=str(recipe["reference_object"]),
-        reference_real_diameter_mm=float(recipe["reference_real_diameter_mm"]),
-    )
-
-    data["active_recipe_name"] = name
-    save_recipes(data)
-
-    config = FullConfigModel.model_validate(settings_service.get_full_config())
-    return {"config": config.model_dump(mode="json"), "active_recipe_name": name}

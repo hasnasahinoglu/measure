@@ -1,20 +1,20 @@
-"""
-Pydantic şemaları — docs/03-API_SPEC.md
+"""API şemaları (Pydantic) — `docs/03-API_SPEC.md` ile birebir.
 
-Mimari: Vizör (düşük çözünürlük, CV yok) + Burst Ölçüm (4K, "Ölç" ile tetiklenir).
-Canlı/Foto modu ayrımı yoktur (docs/02-ARCHITECTURE.md).
+Config şeması (`FullConfigModel`) aynı zamanda `config.json` doğrulayıcısıdır:
+Ayarlar panelinden gelen kısmi güncelleme, birleştirildikten sonra bu modelden
+geçmek zorundadır.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, model_validator
-
+from pydantic import BaseModel, ConfigDict, Field
 
 Unit = Literal["mm", "cm", "inç"]
-ContourType = Literal["circle", "line"]
+CameraSource = Literal["basler", "opencv"]
+ScaleSource = Literal["manual", "kinematic"]
+MeasurementKind = Literal["circle", "segment"]
 
 
 class ErrorResponse(BaseModel):
@@ -23,316 +23,210 @@ class ErrorResponse(BaseModel):
     message: str
 
 
-# --- Kalibrasyon (03-API_SPEC.md §2) ---
-
-class CalibrationCaptureResponse(BaseModel):
-    """POST /api/calibration/capture — 4K kalibrasyon fotoğrafı."""
-
-    photo_base64: str
-    width: int
-    height: int
-
-
-class CalibrationSetRequest(BaseModel):
-    pixel_diameter: float = Field(..., gt=0)
-    real_value: float = Field(..., gt=0)
-    unit: Unit = "mm"
-    # Operatörün Kalibrasyon ekranında serbest metin olarak girdiği isim
-    # (docs/05-UI_SPEC.md §3 — artık "1 TL" kod içinde hardcode değildir).
-    reference_object: Optional[str] = Field(None, min_length=1, max_length=80)
-
-
-class CalibrationSetResponse(BaseModel):
-    pixels_per_mm: float
-    unit: Unit
-    reference_object: str
-    calibrated_at: datetime
-
-
-class CalibrationStatusResponse(BaseModel):
-    is_calibrated: bool
-    pixels_per_mm: Optional[float] = None
-    reference_object: str
-    reference_real_diameter_mm: float
-    calibrated_at: Optional[datetime] = None
-    ui_circle_diameter_px: float
-    ui_circle_step_px: float
-    ui_circle_move_step_px: float = 5
-
-
-class CalibrationAutoFitResponse(BaseModel):
-    """POST /api/calibration/auto-fit — Otsu eşikleme + `cv2.findContours` ile
-    bulunan en büyük (alan) konturun `minEnclosingCircle`'ı (piksel). Ölçüm/
-    birim dönüşümü yok. `raw_width`/`raw_height`, analiz edilen ham karenin
-    boyutudur — frontend'in kendi `img.naturalWidth`'ine güvenmeden (yükleme
-    zamanlaması riski) doğru ölçek/kırpma sınırını hesaplaması içindir."""
-
-    cx: float
-    cy: float
-    r: float
-    raw_width: int
-    raw_height: int
-
-
-# --- Ayarlar / tam config (03-API_SPEC.md §3) ---
-
-class ManualMeasureConfig(BaseModel):
-    snap_origin_tolerance_px: float = Field(10, ge=0, le=200)
-    snap_axis_tolerance_deg: float = Field(3, ge=0, le=45)
-    line_hit_tolerance_px: float = Field(8, ge=1, le=100)
-
-
+# --------------------------------------------------------------------------- #
+# config.json
+# --------------------------------------------------------------------------- #
 class ServerConfig(BaseModel):
-    host: str = Field(..., min_length=1)
-    port: int = Field(..., ge=1, le=65535)
-    allowed_origins: list[str] = Field(default_factory=lambda: ["*"])
+    host: str
+    port: int = Field(ge=1, le=65535)
+    allowed_origins: list[str]
 
 
 class CameraConfig(BaseModel):
-    """Vizör (düşük çözünürlük, sadece MJPEG) ve burst-capture (4K ham) ayarları ayrıdır."""
-
-    # int index veya video yolu (str)
-    device_index: int | str
+    source: CameraSource = "basler"
+    # OpenCV kaynağı: kamera index'i (int) veya dosya/stream yolu (str).
+    device_index: int | str = 0
     capture_backend: Literal["auto", "dshow", "msmf", "v4l2"] = "auto"
-    # Kamera donanımının sürekli okuduğu ham çözünürlük — burst ölçüm ve
-    # kalibrasyon bu çözünürlükte çalışır (ör. 4K).
-    capture_width: int = Field(..., ge=160, le=7680)
-    capture_height: int = Field(..., ge=120, le=4320)
-    requested_fps: float = Field(..., gt=0, le=240)
-    # Sadece vizör (MJPEG stream) için düşürülmüş çözünürlük — CV işlemi yapılmaz.
-    viewfinder_width: int = Field(..., ge=160, le=7680)
-    viewfinder_height: int = Field(..., ge=120, le=4320)
-    viewfinder_target_fps: float = Field(..., gt=0, le=120)
-    viewfinder_jpeg_quality: int = Field(..., ge=1, le=100)
-    # Burst ölçüm sonucu / kalibrasyon fotoğrafı / manuel ölçüm snapshot'ı için kalite.
-    capture_jpeg_quality: int = Field(..., ge=1, le=100)
+    # Basler kaynağı: boş ise bulunan ilk kamera kullanılır.
+    serial_number: Optional[str] = None
+    exposure_time_us: float = Field(default=0, ge=0)
+    gain_db: float = Field(default=0, ge=0)
+    grab_timeout_ms: int = Field(default=2000, ge=100, le=60000)
+    capture_width: int = Field(ge=64, le=20000)
+    capture_height: int = Field(ge=64, le=20000)
+    requested_fps: float = Field(ge=0, le=1000)
+    viewfinder_width: int = Field(ge=64, le=20000)
+    viewfinder_height: int = Field(ge=64, le=20000)
+    viewfinder_target_fps: float = Field(ge=1, le=120)
+    viewfinder_jpeg_quality: int = Field(ge=10, le=100)
+    capture_jpeg_quality: int = Field(ge=10, le=100)
 
 
-class CalibrationConfig(BaseModel):
-    pixels_per_mm: Optional[float] = Field(None, gt=0)
-    reference_object: str = "1 TL"
-    reference_real_diameter_mm: float = Field(26.15, gt=0)
-    last_calibrated_at: Optional[str] = None
-    ui_circle_diameter_px: float = Field(300, gt=0, le=10000)
-    ui_circle_step_px: float = Field(2, gt=0, le=100)
-    ui_circle_move_step_px: float = Field(5, gt=0, le=200)
+class ScaleConfig(BaseModel):
+    """`pixel_to_mm`: 1 pikselin karşılığı **mm** (mm/px)."""
+
+    pixel_to_mm: Optional[float] = Field(default=None, gt=0)
+    source: ScaleSource = "manual"
+    camera_height_mm: Optional[float] = Field(default=None, gt=0)
+    reference_distance_mm: Optional[float] = Field(default=None, gt=0)
+    updated_at: Optional[str] = None
+    # Kinematik kalibrasyonun eksen bazlı çıktıları (bilgi amaçlı).
+    mm_per_px_x: Optional[float] = Field(default=None, gt=0)
+    mm_per_px_y: Optional[float] = Field(default=None, gt=0)
 
 
-class CvPipelineConfig(BaseModel):
-    circularity_threshold: float = Field(0.85, ge=0, le=1)
-    min_contour_area: float = Field(500, ge=0)
-    max_contour_area: float = Field(0, ge=0)
-    gaussian_blur_ksize: int = Field(5, ge=1, le=51)
-    use_morphology: bool = True
-    morph_kernel_size: int = Field(5, ge=1, le=51)
-    morph_close_iterations: int = Field(1, ge=1, le=20)
-    threshold_method: Literal["otsu", "adaptive"] = "otsu"
-    adaptive_block_size: int = Field(11, ge=3, le=99)
-    adaptive_c: float = Field(2, ge=-50, le=50)
-    use_canny: bool = False
-    canny_low: float = Field(50, ge=0, le=500)
-    canny_high: float = Field(150, ge=0, le=500)
-    invert_binary: bool = False
-    use_clahe: bool = False
-    clahe_clip_limit: float = Field(2.0, gt=0, le=40)
-    clahe_tile_grid: int = Field(8, ge=2, le=64)
-    exclude_border_contours: bool = True
-    border_margin_px: int = Field(5, ge=0, le=200)
-    object_selection: Literal["largest", "all"] = "largest"
+class RobotConfig(BaseModel):
+    enabled: bool = False
+    ip: str = "192.168.58.2"
+    tool: int = Field(default=0, ge=0, le=15)
+    user: int = Field(default=0, ge=0, le=15)
+    default_vel: float = Field(default=20.0, gt=0, le=100)
+    auto_connect: bool = False
+
+
+class LaserConfig(BaseModel):
+    enabled: bool = False
+    port: str = "COM3"
+    baudrate: int = Field(default=9600, ge=1200, le=1000000)
+    read_timeout_s: float = Field(default=0.5, gt=0, le=10)
+    manual_distance_mm: Optional[float] = Field(default=None, ge=0)
+    static_offset_mm: float = Field(default=0.0, ge=-1000, le=1000)
 
 
 class MeasurementConfig(BaseModel):
-    """Burst ölçüm ayarları (docs/04-CV_PIPELINE.md §6)."""
+    active_recipe: str = ""
+    frame_count: int = Field(default=3, ge=1, le=15)
+    frame_interval_ms: int = Field(default=80, ge=0, le=5000)
+    min_valid_frames: int = Field(default=2, ge=1, le=15)
+    step_preview_width_px: int = Field(default=1080, ge=240, le=4096)
+    step_preview_jpeg_quality: int = Field(default=80, ge=10, le=100)
 
-    burst_frame_count: int = Field(3, ge=1, le=10)
-    burst_capture_interval_ms: int = Field(80, ge=0, le=5000)
-    burst_min_valid_frames: int = Field(2, ge=1, le=10)
 
-    @model_validator(mode="after")
-    def _check_min_valid(self) -> "MeasurementConfig":
-        if self.burst_min_valid_frames > self.burst_frame_count:
-            raise ValueError(
-                "burst_min_valid_frames, burst_frame_count'tan büyük olamaz"
-            )
-        return self
+class ManualMeasureConfig(BaseModel):
+    snap_origin_tolerance_px: float = Field(ge=0, le=200)
+    snap_axis_tolerance_deg: float = Field(ge=0, le=45)
+    line_hit_tolerance_px: float = Field(ge=1, le=200)
 
 
 class AppSettingsBlock(BaseModel):
     unit: Unit = "mm"
 
 
-class PipelineDebugConfig(BaseModel):
-    """Reçete/Pipeline şelale önizlemesi — sadece görüntü aktarım kalitesi.
-
-    Asıl ölçüm motoru her zaman 4K çalışır; bu alanlar yalnızca operatöre
-    gösterilen küçültülmüş önizleme görüntülerini etkiler.
-    """
-
-    preview_width_px: int = Field(1080, ge=160, le=3840)
-    preview_jpeg_quality: int = Field(80, ge=1, le=100)
-
-
 class FullConfigModel(BaseModel):
-    """config.json'un tamamı — GET /api/settings yanıt gövdesi."""
+    model_config = ConfigDict(extra="forbid")
 
     server: ServerConfig
     camera: CameraConfig
-    calibration: CalibrationConfig
-    cv_pipeline: CvPipelineConfig
+    scale: ScaleConfig
+    robot: RobotConfig
+    laser: LaserConfig
     measurement: MeasurementConfig
     manual_measure: ManualMeasureConfig
     settings: AppSettingsBlock
-    pipeline_debug: PipelineDebugConfig
-
-
-class FullConfigUpdateRequest(BaseModel):
-    """PUT /api/settings — kısmi; gönderilmeyen üst bölümler korunur."""
-
-    server: Optional[ServerConfig] = None
-    camera: Optional[CameraConfig] = None
-    calibration: Optional[CalibrationConfig] = None
-    cv_pipeline: Optional[CvPipelineConfig] = None
-    measurement: Optional[MeasurementConfig] = None
-    manual_measure: Optional[ManualMeasureConfig] = None
-    settings: Optional[AppSettingsBlock] = None
-    pipeline_debug: Optional[PipelineDebugConfig] = None
 
 
 class SettingsUpdateResponse(BaseModel):
     config: FullConfigModel
     restart_required: list[str] = Field(default_factory=list)
-    camera_restarted: bool = False
     camera_restarting: bool = False
 
 
-# --- Tanı (03-API_SPEC.md — GET /api/diagnostics) ---
-
-class DiagnosticsCamera(BaseModel):
-    is_available: bool
-    is_restarting: bool = False
-    device_index: int | str
-    capture_backend: str
-    capture_resolution: dict
-    viewfinder_resolution: dict
-    fps: Optional[float] = None
-    requested_fps: float = 0
-    viewfinder_target_fps: float = 0
+# --------------------------------------------------------------------------- #
+# Ölçek / kalibrasyon
+# --------------------------------------------------------------------------- #
+class ScaleStatusResponse(BaseModel):
+    is_set: bool
+    pixel_to_mm: Optional[float] = None
+    source: str = "manual"
+    camera_height_mm: Optional[float] = None
+    reference_distance_mm: Optional[float] = None
+    updated_at: Optional[str] = None
 
 
-class DiagnosticsCalibration(BaseModel):
-    is_calibrated: bool
-    pixels_per_mm: Optional[float] = None
-    last_calibrated_at: Optional[str] = None
-    reference_real_diameter_mm: Optional[float] = None
+class ScaleSetRequest(BaseModel):
+    """Manuel ölçek girişi — kinematik kalibrasyon devreye girene kadar."""
+
+    pixel_to_mm: float = Field(gt=0, description="1 pikselin karşılığı (mm)")
+    camera_height_mm: Optional[float] = Field(default=None, gt=0)
+    reference_distance_mm: Optional[float] = Field(default=None, gt=0)
 
 
-class DiagnosticsResponse(BaseModel):
-    timestamp: str
-    camera: DiagnosticsCamera
-    calibration: DiagnosticsCalibration
-    cv_pipeline: dict
-    measurement: dict
-    manual_measure: dict
+# --------------------------------------------------------------------------- #
+# Reçeteler
+# --------------------------------------------------------------------------- #
+class RecipeInfo(BaseModel):
+    name: str
+    display_name: str
+    description: str = ""
+    part_thickness_mm: float = 0.0
+    requires_robot: bool = False
+    requires_laser: bool = False
 
 
-# --- Ölçüm (03-API_SPEC.md §4) ---
+class RecipeListResponse(BaseModel):
+    active_recipe: Optional[str] = None
+    recipes: list[RecipeInfo] = Field(default_factory=list)
 
+
+# --------------------------------------------------------------------------- #
+# Ölçüm
+# --------------------------------------------------------------------------- #
 class MeasurementItem(BaseModel):
     id: str
-    contour_type: ContourType
-    # circle
+    label: str
+    kind: MeasurementKind
+    value: float
+    unit: str
+    value_px: float
     center_px: Optional[list[float]] = None
-    diameter_value: Optional[float] = None
-    diameter_px: Optional[float] = None
-    # line
     from_px: Optional[list[float]] = None
     to_px: Optional[list[float]] = None
-    length_value: Optional[float] = None
-    length_px: Optional[float] = None
+    meta: dict[str, Any] = Field(default_factory=dict)
 
 
-class BurstQualityInfo(BaseModel):
+class MeasurementStep(BaseModel):
+    index: int
+    name: str
+    time_ms: float
+    image_base64: str
+
+
+class MeasureQuality(BaseModel):
     frames_captured: int
     frames_valid: int
-    frames_no_detection: int = 0
-    stddev_by_id: dict[str, float] = Field(default_factory=dict)
+    frames_used: int
+    representative_frame_index: int
+    aggregation: str
+
+
+class MeasureRequest(BaseModel):
+    """Reçete verilmezse aktif reçete kullanılır."""
+
+    recipe: Optional[str] = None
+    include_steps: bool = True
 
 
 class MeasureResponse(BaseModel):
-    """POST /api/measure — burst ölçüm sonucu (annotated 4K fotoğraf + medyan değerler)."""
-
-    photo_base64: str
-    unit: Unit
+    recipe: RecipeInfo
+    unit: str
     measurements: list[MeasurementItem]
-    quality: BurstQualityInfo
+    photo_base64: str
+    steps: list[MeasurementStep] = Field(default_factory=list)
+    quality: MeasureQuality
+    scale: dict[str, Any] = Field(default_factory=dict)
+    notes: list[str] = Field(default_factory=list)
 
 
 class ManualMeasurementRequest(BaseModel):
-    point_a_px: list[float] = Field(..., min_length=2, max_length=2)
-    point_b_px: list[float] = Field(..., min_length=2, max_length=2)
+    point_a_px: list[float] = Field(min_length=2, max_length=2)
+    point_b_px: list[float] = Field(min_length=2, max_length=2)
 
 
 class ManualMeasurementResponse(BaseModel):
     distance_px: float
     distance_value: float
-    unit: Unit
+    unit: str
 
 
-# --- Reçete (Recipe) — recipes.json, docs/03-API_SPEC.md §6 ---
-#
-# pixels_per_mm KASITLI OLARAK reçetenin bir parçasıdır: endüstriyel
-# kameralarda optik perspektif (paraksiyel) hatası nedeniyle farklı
-# kalınlıktaki/boydaki parçalar farklı çalışma mesafesinde durur, dolayısıyla
-# piksel/mm oranı fikstüre (dolayısıyla reçeteye) özeldir — global/tek bir
-# değer DEĞİLDİR (bkz. docs/04-CV_PIPELINE.md §6.1).
-
-
-class RecipeSavePayload(BaseModel):
-    reference_object: str = Field(..., min_length=1, max_length=80)
-    reference_real_diameter_mm: float = Field(..., gt=0)
-    pixels_per_mm: float = Field(..., gt=0)
-    cv_pipeline: CvPipelineConfig
-
-
-class RecipeCreateRequest(RecipeSavePayload):
-    name: str = Field(..., min_length=1, max_length=60)
-
-
-class RecipeModel(RecipeSavePayload):
-    name: str
-
-
-class RecipeListResponse(BaseModel):
-    active_recipe_name: Optional[str] = None
-    recipes: list[RecipeModel] = Field(default_factory=list)
-
-
-class RecipeActivateResponse(BaseModel):
-    config: FullConfigModel
-    active_recipe_name: str
-
-
-# --- Reçete/Pipeline Şelale (Waterfall) Debug — docs/04-CV_PIPELINE.md §8 ---
-
-
-class PipelineDebugRequest(BaseModel):
-    """Kaydedilmemiş taslak cv_pipeline ayarları — config.json'a YAZILMAZ."""
-
-    cv_pipeline: CvPipelineConfig
-
-
-class PipelineDebugStep(BaseModel):
-    step: str
-    time_ms: float
-    image_base64: str
-
-
-class PipelineDebugResponse(BaseModel):
-    steps: list[PipelineDebugStep]
-    detected: bool
-    measurements: list[MeasurementItem] = Field(default_factory=list)
-
-
-class PipelineDebugCaptureResponse(BaseModel):
-    width: int
-    height: int
+# --------------------------------------------------------------------------- #
+# Tanı
+# --------------------------------------------------------------------------- #
+class DiagnosticsResponse(BaseModel):
+    timestamp: str
+    camera: dict[str, Any]
+    scale: dict[str, Any]
+    robot: dict[str, Any]
+    laser: dict[str, Any]
+    recipes: dict[str, Any]
+    measurement: dict[str, Any]
+    manual_measure: dict[str, Any]

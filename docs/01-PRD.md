@@ -1,71 +1,105 @@
-# 01 — Ürün Gereksinimleri Dokümanı (PRD)
+# 01 — Ürün Gereksinimleri (PRD)
 
-## Proje Adı
-**Kumpas** — OpenCV Tabanlı Nesne Ölçüm Sistemi
+## Proje
+**Kumpas** — kamera + robot kol + lazer mesafe sensörü ile temassız parça ölçüm sistemi.
 
-## 1. Amaç ve Problem Tanımı
-Tepeden bakan sabit bir kamera altına konan metal disklerin (ve genel olarak zeminle kontrast oluşturan herhangi bir nesnenin) iç ve dış çeper ölçülerini otomatik olarak tespit edip bir web panelinde canlı şekilde göstermek. Operatörün elle kumpasla ölçüm yapma ihtiyacını azaltmak, ölçümü hızlandırmak ve görsel olarak doğrulanabilir kılmak.
+## 1. Problem
+Üretim hattındaki metal parçaların (diskler, halkalar, plakalar) iç/dış çap ve
+en/boy ölçüleri elle kumpasla alınıyor: yavaş, operatöre bağlı ve kayıt altına
+alınamıyor. Kumpas, tepeden bakan bir endüstriyel kamerayla bu ölçümleri
+saniyeler içinde, görsel olarak doğrulanabilir biçimde üretir.
 
-## 2. Hedef Kullanıcı
-- Üretim/kalite kontrol operatörü. Teknik CV bilgisi yok, sade ve hızlı bir arayüz bekliyor.
-- Nesneler kamera önünde sabit duruyor (hareket etmiyor); operatör nesneyi yerleştirip anlık sonucu okuyor.
+## 2. Hedef kullanıcı
+Üretim/kalite operatörü. Görüntü işleme bilmez; parçayı yerleştirir, listeden
+parçanın adını seçer, "Ölç" der ve sonucu okur. Eşik/blur gibi hiçbir teknik
+parametreyi ayarlamaz.
 
-## 3. Kapsam (Bu sürümde var)
-- Backend: Python FastAPI, kameraya doğrudan bağlı (USB/CSI), modüler router yapısı.
-- Frontend: HTML/CSS/JS, mavi-beyaz resmi tema, navbar başlığı "Kumpas".
-- **Mimari — "Vizör + Burst Ölçüm"** (bkz. `02-ARCHITECTURE.md`): canlı akış sadece düşük çözünürlüklü bir vizördür (CV yok); ölçüm yalnızca kullanıcı "Ölç" butonuna bastığında, art arda yakalanan birkaç (burst) ham/4K kareden medyan alınarak üretilir. Eski "Canlı Mod / Foto Mod" ayrımı kaldırılmıştır.
-- Referans kalibrasyon: operatörün seçtiği bir referans nesne (ör. 1 TL, bir somun…) üzerinden piksel/mm oranı çıkarma; yakalanan bir fotoğraf üzerinden yapılır (canlı vizör üzerinden değil). Referans nesnenin ismi ve gerçek boyutu serbestçe girilebilir — kodda hardcode bir isim yoktur.
-- Otomatik dış/iç kontur ölçümü, "Ölç" ile tetiklenen burst ölçüm sonucunda annotated fotoğraf + sayısal değerler olarak gösterilir.
-- Manuel iki nokta arası mesafe ölçümü ("Ölçüm Yap" ekranı), snap/hizalama yardımcılarıyla.
-- Ayarlar: ölçü birimi (mm/cm/inç), kamera kalitesi, burst ölçüm parametreleri (kare sayısı, yakalama aralığı, min. geçerli kare) — operatörün kafasını karıştıracak donanım/sunucu ayarları arayüzden kaldırılmıştır (bkz. `05-UI_SPEC.md` §2).
-- Kalibrasyon, Ayarlar'dan bağımsız kendi sayfasındadır; referans nesne ismi serbestçe girilebilir, referans çapı doğrudan sayısal olarak yazılabilir, konum butonları basılı tutularak sürekli hareket ettirilebilir (`05-UI_SPEC.md` §3).
-- **Reçete (Recipe) yönetimi:** Farklı cisimler için CV pipeline ayarları + kalibrasyon oranı (`pixels_per_mm`) `recipes.json` içinde profil olarak saklanır; navbar'daki dropdown'dan seçilince tüm ayarlar anında (sayfa yenilenmeden) uygulanır, CRUD (Yeni/Farklı Kaydet, Kaydet, Sil) navbar'dan yapılır (`02-ARCHITECTURE.md` §8).
-- **Reçete / Pipeline sayfası:** CV pipeline ayarlarının işlem sırasına göre düzenlendiği, değişiklikleri anında bir "Şelale (Waterfall)" önizlemesinde gösteren split-screen bir tuning sayfası (`02-ARCHITECTURE.md` §9, `05-UI_SPEC.md` §3b).
-- Ölçüm etiketleri (çap/uzunluk) doğrudan sonuç fotoğrafının üzerine, çakışmayı önleyen akıllı bir yerleşim algoritmasıyla basılır (`04-CV_PIPELINE.md` §8).
+## 3. Donanım
+| Bileşen | Model | Not |
+|---|---|---|
+| Kamera | Basler a2A2840-14gc BAS | GigE, tepeden sabit; `pypylon` ile okunur. Geliştirme PC'sinde OpenCV kaynağı (USB kamera / dosya) da kullanılabilir. |
+| Robot kol | Fairino FR3 | Kendi Python SDK'sı ile. Kinematik kalibrasyonda referans hareketi üretir. |
+| Lazer | Panasonic HG-F13A-A-P | Parça yüzey yüksekliği (Z) ölçümü. **Şu an okuma güvenilir değil**: değer `config.json` üzerinden elle girilir, mimari canlı okumaya hazırdır. |
 
-## 4. Kapsam Dışı (Bu sürümde yok)
-- Ölçüm geçmişi / veritabanı kaydı — **kasıtlı olarak yok**, sadece anlık gösterim.
-- Kullanıcı hesapları / çoklu operatör yönetimi.
-- Çoklu kamera senkron görüntüleme (mimari buna izin verecek şekilde modüler olsa da bu sürümde tek kamera).
-- Mobil uygulama; sadece web paneli.
+## 4. Temel tasarım kararları
+1. **Parçaya özel reçeteler.** Her parça tipinin kendi görüntü işleme ve ölçüm
+   akışı vardır ve bu akış **backend'de bir Python modülüdür**
+   (`app/recipes/parts/*.py`). Arayüzde sadece açılır listeden seçilir. Tek bir
+   genel CV pipeline'ı ve onun UI formları kaldırılmıştır.
+2. **Kademeli parçalar (Z ekseni).** Aynı parçanın farklı yüzeyleri kameraya
+   farklı mesafededir; her yüzey kendi kalınlığına göre düzeltilmiş ölçekle
+   ölçülür (`camera_robot_calibration/height_compensation.py`).
+3. **Kinematik kalibrasyon.** Ölçek (mm/px), robotun bilinen bir mesafe kadar
+   kaydırılıp görüntüdeki piksel kaymasının ölçülmesiyle bulunur. Eski
+   "referans nesne / hedef kağıdı" kalibrasyonu kaldırılmıştır.
+4. **Vizör + tetiklenen ölçüm.** Canlı akış yalnızca kadraj içindir (CV yok);
+   ölçüm operatör "Ölç" dediğinde N ham kare üzerinde çalışır ve sonuçların
+   medyanı alınır.
+5. **Ölçüm geçmişi / veritabanı yok.** Sadece anlık gösterim. `config.json`
+   sistem konfigürasyonudur, ölçüm kaydı değildir.
 
-## 5. Fonksiyonel Gereksinimler
+## 5. Kapsam
+### Var
+- Basler (üretim) ve OpenCV (geliştirme) kamera kaynakları, tek arayüz arkasında.
+- Reçete modülleri: yuvarlak disk, kademeli halka, düz kenarlı plaka.
+- N kare yakalama + reçete ile ölçüm + medyan birleştirme + sapan kare eleme.
+- Sonuç fotoğrafı üzerine çakışmayan etiketlerle çizim (4K'da da okunabilir).
+- Ölçüm adımları şelalesi: reçetenin her adımının çıktısı ve süresi.
+- İki nokta arası manuel ölçüm (snap yardımlı).
+- Ölçek durumu görüntüleme + elle ölçek girişi (kinematik akış gelene kadar).
+- Robot ve lazer için soyut arayüzler + FR3 istemcisi ve lazer sürücü iskeleti.
+- Tanı (diagnostics) ucu: kamera/ölçek/robot/lazer/reçete durumu tek yerde.
 
-| # | Gereksinim |
-|---|---|
-| F1 | Sistem, backend'e bağlı kameradan düşük çözünürlüklü bir **vizör** görüntüsü alıp frontend'e stream edebilmeli (CV işlemi içermez, sadece kadraj içindir). |
-| F2 | Kullanıcı, navbar'daki bağımsız **Kalibrasyon** sayfasından, kendi belirlediği bir referans nesne (varsayılan öneri 1 TL) üzerinden piksel/mm kalibrasyonu yapabilmeli; kalibrasyon yakalanan bir fotoğraf üzerinden yapılmalı (vizörden değil). |
-| F3 | Kalibrasyon ekranında, yakalanan fotoğraf üzerinde bir referans çemberi olmalı; çapı hem +/− butonlarıyla hem doğrudan sayısal girişle, konumu hem ok/pedle hem **basılı tutarak sürekli hareketle** değiştirilebilmeli; referans nesne ismi serbest metin, gerçek boyut girişi (varsayılan 26,15 mm) ve birim seçimi yapılabilmeli. |
-| F4 | Kalibrasyon onaylandığında piksel/mm oranı hesaplanıp sistem konfigürasyonuna kaydedilmeli. |
-| F5 | Kullanıcı "Ölç" butonuna bastığında, birkaç (burst) ham/4K kare yakalanıp her biri bağımsız işlenerek dış ve iç konturlar tespit edilmeli, sonuçların medyanı alınmalı. |
-| F6 | Tespit edilen kontur çemberse: merkez noktası + çap, ölçüm sonucu fotoğrafında ve değer listesinde gösterilmeli. |
-| F7 | Tespit edilen kontur çember değilse (düz kenarlı): kenar orta noktasından karşı konturdaki (aynı çeper üzerindeki) noktaya dik çizgi çekilip mesafe gösterilmeli. |
-| F8 | Ölçüm sonuçları, seçili birime (mm/cm/inç) göre çevrilip gösterilmeli. |
-| F9 | Ölçüm sonucu (annotated fotoğraf + değerler), kullanıcı "Kapat" demeden ekranda kalmalı (otomatik zamanlayıcı yok). |
-| F10 | Burst ölçüm parametreleri (kare sayısı, yakalama aralığı, min. geçerli kare) Ayarlar'dan yapılandırılabilmeli. |
-| F11 | Kullanıcı "Ölçüm Yap" ekranında yakalanan foto üzerinde iki nokta seçip aralarındaki mesafeyi ölçebilmeli. |
-| F12 | Manuel ölçüm ekranında Geri Al ve Sil (silgi) işlevleri çalışmalı. |
-| F13 | Manuel ölçüm ekranında orijine ve yatay/dikey eksene snap desteği olmalı. |
-| F14 | Manuel ölçüm ekranından ESC ile ana (vizör) görünüme dönülebilmeli. |
-| F15 | Sistem, farklı istemci sistemlerden (CORS destekli) API isteklerini kabul edebilmeli. |
-| F16 | Ölçüm sonucu fotoğrafındaki etiketler (çap/uzunluk) birbirinin üzerine binmemeli; çakışma riski varsa otomatik olarak kaydırılmalı. |
-| F17 | Kullanıcı, farklı cisimler için CV pipeline ayarları + kalibrasyon oranını bir **Reçete** olarak kaydedip (Yeni/Farklı Kaydet, Kaydet, Sil) navbar'daki dropdown'dan seçerek anında (sayfa yenilenmeden) etkinleştirebilmeli; etkinleştirme kalibrasyonu da (`pixels_per_mm`) birlikte uygulamalı, yeniden kalibrasyon istenmemeli. |
-| F18 | Kullanıcı, "Reçete / Pipeline" sayfasında CV ayarlarını değiştirirken, sağ tarafta pipeline'ın her adımının çıktısını (ve süresini) gösteren bir "Şelale" önizlemesi görebilmeli; bu değişiklikler kaydedilmeden `config.json`'a yazılmamalı. |
-| F19 | Ayarlar sayfası, sadece operatörün anlayabileceği/COLD-restart gerektirmeyen alanları (birim, kamera kalitesi, burst parametreleri) göstermeli; donanım/sunucu ayarları ve CV pipeline arayüzden kaldırılmalı. |
+### Yok (bilinçli)
+- Ölçüm geçmişi, veritabanı, kullanıcı hesapları.
+- Fotoğraf birleştirme/yamama (büyük parçalar için; mimari izin verir, kod yok).
+- Kinematik kalibrasyon **akışı** (matematiği hazır ve testli, robot hareketi
+  henüz bağlanmadı).
+- Lazerden canlı okuma (sürücü var, seri protokol doğrulanmadı).
 
-## 6. Fonksiyonel Olmayan Gereksinimler
-- **Performans:** Vizör akışı yavaş donanımda bile akıcı olmalı (CV içermediği için); burst ölçüm birkaç saniye içinde (N kare yakalama + işleme) sonuç dönmeli.
-- **Doğruluk:** Kalibrasyon sonrası ölçüm hatası hedefi ±0.2 mm civarı (referans nesne, kamera çözünürlüğü ve mesafeye bağlı olarak `04-CV_PIPELINE.md`'de detaylandırılır). Burst ölçümde medyan alınması, tekil kare gürültüsünden kaynaklanan hataları azaltır.
-- **Modülerlik:** Backend, yeni bir kamera kaynağı veya yeni bir şekil tespit algoritması eklemeyi kolaylaştıracak şekilde katmanlı olmalı (`services/` katmanı).
-- **Taşınabilirlik:** Sistem, tek bir masaüstü/mini PC üzerinde kamera + backend birlikte çalışacak şekilde tasarlanmalı.
+## 6. Fonksiyonel gereksinimler
+| # | Gereksinim | Durum |
+|---|---|---|
+| F1 | Kameradan düşük çözünürlüklü vizör akışı (CV yok) | ✅ |
+| F2 | Kamera kaynağı config'ten seçilebilir (Basler/OpenCV) | ✅ |
+| F3 | Reçeteler backend modülü olarak otomatik keşfedilir | ✅ |
+| F4 | Operatör açılır listeden aktif reçeteyi seçer, seçim kalıcıdır | ✅ |
+| F5 | "Ölç": N kare yakalanır, her kare bağımsız ölçülür, medyan alınır | ✅ |
+| F6 | Yetersiz geçerli kare varsa ölçüm reddedilir (sessiz hata yok) | ✅ |
+| F7 | Daire ölçümleri merkez + çap, düz kenarlar minAreaRect ekseni olarak üretilir | ✅ |
+| F8 | Kademeli parçada her yüzey kendi Z seviyesinin ölçeğiyle ölçülür | ✅ |
+| F9 | Sonuçlar seçili birime (mm/cm/inç) çevrilir | ✅ |
+| F10 | Sonuç fotoğrafındaki etiketler çakışmaz ve çözünürlükle ölçeklenir | ✅ |
+| F11 | Reçetenin ölçüm adımları şelale ekranında görüntülenir | ✅ |
+| F12 | Manuel iki nokta ölçümü + orijine/eksene snap | ✅ |
+| F13 | Ölçek tanımlı değilse ölçüm net bir hata ile reddedilir | ✅ |
+| F14 | Ölçek elle girilebilir; kinematik kalibrasyon ucu sözleşmesiyle tanımlıdır | ✅ (kinematik 501) |
+| F15 | Robot ve lazer arayüz arkasındadır; yokken uygulama ayakta kalır | ✅ |
+| F16 | Ayarlar paneli yalnızca operatöre uygun alanları gösterir | ✅ |
+| F17 | Tüm makineye özgü değerler `config.json`'dan okunur | ✅ |
+| F18 | Kinematik kalibrasyon akışı (robot kaydırma + piksel kayması) | ⏳ |
+| F19 | Lazerden canlı Z okuma | ⏳ |
+| F20 | Büyük parçalar için kare birleştirme (stitching) | ⏳ |
 
-## 7. Başarı Kriterleri
-- Operatör, 1 TL ile kalibrasyonu 30 saniyeden kısa sürede tamamlayabiliyor.
-- Standart bir metal disk kamera altına konup "Ölç" butonuna basıldığında birkaç saniye içinde ölçüm sonucu (fotoğraf + değerler) beliriyor.
-- Manuel ölçüm ekranında snap sayesinde yatay/dikey çizgi çekimi belirgin şekilde kolaylaşıyor.
+## 7. Fonksiyonel olmayan gereksinimler
+- **Performans:** vizör CV içermediği için akıcıdır; ölçüm turu (N kare + reçete)
+  birkaç saniyede sonuç döner. Şelale görselleri önizleme boyutuna küçültülür.
+- **Doğruluk:** hedef ±0,2 mm. Medyan birleştirme tek kare gürültüsünü, yükseklik
+  telafisi kademeli parçalardaki sistematik ölçek hatasını azaltır.
+- **Genişletilebilirlik (SOLID):** yeni parça = yeni reçete modülü; yeni kamera =
+  yeni `FrameSource`. Mevcut kod değişmez (OCP).
+- **Dayanıklılık:** donanım yoksa/kopmuşsa uygulama çökmez; ilgili uç `503` ve
+  tanı ekranında sebep döner.
+- **Taşınabilirlik:** tek mini PC üzerinde backend + kamera; frontend statik dosya.
 
-## 8. Varsayımlar
-- Zemin rengi, ölçülecek metal disklerle yeterli kontrastı sağlayacak şekilde operatör tarafından seçilmiştir (ör. koyu zemin + parlak metal).
-- Kamera açısı tam dikey (nadir) kabul edilir; **açısal** perspektif bozulması (kameranın eğik durmasından kaynaklanan) ihmal edilebilir düzeydedir. Bu, farklı kalınlıktaki nesnelerin kameraya farklı **çalışma mesafesinde** durmasından kaynaklanan büyütme (paraksiyel ölçek) farkıyla **çelişmez** — o etki gerçektir ve tam olarak bu nedenle `pixels_per_mm` global değil, her Reçete'ye özeldir (bkz. F17, `04-CV_PIPELINE.md` §6.1).
-- Tek seferde kamera görüş alanında bir adet ölçülecek nesne bulunur (çoklu nesne tespiti bu sürümün kapsamı dışındadır; mimari buna ileride izin verecek şekilde tasarlanır ama UI tek nesneye göre optimize edilir).
-- "Ölçüm geçmişi yok" kararı, kalibrasyon oranı ve kullanıcı ayarları gibi *sistem konfigürasyonunu* kapsamaz; bunlar `config.json` (canlı ayarlar) ve `recipes.json` (kaydedilmiş cisim profilleri) içinde saklanabilir — ikisi de bir ölçüm/işlem geçmişi değildir.
+## 8. Başarı kriterleri
+- Parça yerleştirilip "Ölç" denince birkaç saniyede annotated fotoğraf + değerler.
+- Yeni bir parça tipi eklemek tek dosya (bir reçete modülü) yazmakla mümkün.
+- Kalibrasyon oranı bir kez ayarlandıktan sonra parça değişiminde yeniden
+  kalibrasyon gerekmez; parça kalınlığı reçeteden gelir.
+
+## 9. Varsayımlar
+- Kamera optik ekseni zemine dik kabul edilir; eğiklikten doğan perspektif hatası
+  ihmal edilir. Kalınlıktan doğan büyütme farkı ihmal **edilmez** — telafi edilir.
+- Zemin ile parça arasında yeterli kontrast operatör tarafından sağlanır.
+- Görüş alanında tek ölçülecek parça bulunur.

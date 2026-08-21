@@ -112,11 +112,7 @@ h1, h2, h3, strong {
   box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.55);
 }
 
-.navbar-spacer {
-  width: 40px;
-}
-
-/* Navbar sağ taraf — Kalibrasyon / Reçete-Pipeline / Aktif Reçete seçici (M11) */
+/* Navbar sağ taraf — parça (reçete) seçici + Ölçek / Ölçüm Adımları */
 .navbar-actions {
   display: flex;
   align-items: center;
@@ -144,10 +140,17 @@ h1, h2, h3, strong {
 .recipe-switcher {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   background: rgba(255, 255, 255, 0.1);
   border-radius: 6px;
-  padding: 4px 6px;
+  padding: 4px 8px;
+}
+
+.recipe-switcher-label {
+  color: var(--color-white);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .recipe-select {
@@ -158,38 +161,11 @@ h1, h2, h3, strong {
   color: var(--color-text);
   font: inherit;
   font-size: 13px;
-  max-width: 180px;
+  max-width: 220px;
 }
 
-.recipe-crud {
-  display: flex;
-  gap: 4px;
-}
-
-.navbar-btn {
-  padding: 7px 10px;
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.45);
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--color-white);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.navbar-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.22);
-}
-
-.navbar-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.navbar-btn-danger:hover:not(:disabled) {
-  background: var(--color-danger);
-  border-color: var(--color-danger);
+.recipe-select:disabled {
+  opacity: 0.6;
 }
 
 /* Ayarlar paneli — docs/05-UI_SPEC.md §2 */
@@ -332,7 +308,6 @@ h1, h2, h3, strong {
   min-height: calc(100vh - var(--navbar-height));
 }
 
-.calibration-layout,
 .manual-layout {
   display: flex;
   gap: 24px;
@@ -343,7 +318,6 @@ h1, h2, h3, strong {
   margin: 0 auto;
 }
 
-.calibration-layout .video-wrapper,
 .manual-layout .video-wrapper {
   flex: 1 1 auto;
   min-width: 0;
@@ -351,124 +325,96 @@ h1, h2, h3, strong {
   margin: 0;
 }
 
-.calibration-sidebar,
 .manual-sidebar {
-  width: 240px;
+  width: 220px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
   padding-top: 8px;
 }
 
-.manual-sidebar {
-  width: 220px;
-  gap: 10px;
+/* Ölçek ekranı — docs/05-UI_SPEC.md §6 */
+.scale-screen {
+  display: flex;
+  justify-content: center;
+  padding: 24px 16px;
 }
 
-.controls-label {
+.scale-card {
+  width: min(560px, 100%);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-white);
+  box-shadow: 0 6px 18px rgba(11, 79, 158, 0.08);
+  padding: 16px 8px 20px;
+  align-self: flex-start;
+}
+
+.scale-card-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.scale-card-header h2 {
+  margin: 0;
+  font-size: 18px;
+  color: var(--color-primary);
+}
+
+.scale-status {
   font-size: 13px;
   font-weight: 600;
   color: var(--color-primary);
 }
 
-.diameter-controls,
-.position-controls {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
+.scale-status.is-warn {
+  color: var(--color-danger);
 }
 
-.position-pad {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
+.scale-readout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px 16px;
+  margin: 16px 16px 0;
 }
 
-.position-mid-row {
-  display: flex;
-  gap: 40px;
-}
-
-.diameter-btn {
-  width: 48px;
-  height: 40px;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  background: var(--color-white);
-  color: var(--color-primary);
-  font-size: 18px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.diameter-btn:hover {
-  background: var(--color-primary);
-  color: var(--color-white);
-}
-
-.diameter-btn:active {
-  background: var(--color-primary);
-  color: var(--color-white);
-  transform: scale(0.95);
-}
-
-.diameter-readout {
-  margin: 0;
-  font-size: 14px;
-  color: var(--color-text);
-}
-
-.cal-reference-name-field {
-  padding: 0;
-}
-
-.diameter-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.diameter-input {
-  width: 84px;
-  text-align: center;
-  padding: 8px 6px;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  font: inherit;
-  font-weight: 600;
-  color: var(--color-primary);
-}
-
-.real-size-row {
-  display: flex;
-  gap: 8px;
-}
-
-.cal-real-input {
-  flex: 1;
-  padding: 10px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  font: inherit;
-  color: var(--color-text);
-}
-
-.cal-real-input::placeholder {
+.scale-readout dt {
+  font-size: 12px;
   color: var(--color-gray-placeholder);
 }
 
-.cal-real-input.input-error {
-  border-color: var(--color-danger);
+.scale-readout dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
-.cal-unit-select {
-  padding: 10px 8px;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  font: inherit;
-  background: var(--color-white);
+.scale-block {
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.scale-block h3 {
+  margin: 0 16px 4px;
+  font-size: 15px;
+  color: var(--color-primary);
+}
+
+.scale-block .settings-actions {
+  padding-top: 12px;
+}
+
+.scale-block .field-error {
+  margin: 0 16px;
+}
+
+.scale-block > .secondary-button {
+  margin: 4px 16px 0;
 }
 
 .primary-button {
@@ -633,7 +579,7 @@ h1, h2, h3, strong {
   color: var(--color-primary);
 }
 
-/* "Ölç" — burst ölçümü tetikleyen ana eylem (docs/02-ARCHITECTURE.md) */
+/* "Ölç" — reçeteyle ölçümü tetikleyen ana eylem (docs/02-ARCHITECTURE.md §7) */
 .fab-button-measure {
   position: fixed;
   left: 50%;
@@ -730,6 +676,22 @@ h1, h2, h3, strong {
   font-size: 14px;
 }
 
+.measure-result-recipe {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text);
+}
+
+.measure-result-notes {
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--color-warn-bg);
+  border: 1px solid var(--color-warn-border);
+  border-radius: 4px;
+  font-size: 12px;
+  color: #7A5B00;
+}
+
 .measure-result-quality {
   margin: 0;
   font-size: 12px;
@@ -754,90 +716,16 @@ h1, h2, h3, strong {
   color: var(--color-white);
 }
 
-/* --- Reçete / Pipeline sayfası — split-screen + şelale (waterfall) (M11 ADIM 4) --- */
-.recipe-layout {
-  display: flex;
-  height: calc(100vh - var(--navbar-height));
-  align-items: stretch;
-}
-
-.recipe-panel {
-  flex: 0 0 36%;
-  max-width: 480px;
-  min-width: 320px;
-  overflow-y: auto;
-  border-right: 1px solid var(--color-border);
-  padding: 16px;
-  background: var(--color-white);
-}
-
-.recipe-panel-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-
-.recipe-panel-header h2 {
-  margin: 0 0 4px;
-  color: var(--color-primary);
-  font-size: 18px;
-}
-
-.recipe-active-label {
-  margin: 0;
-  font-size: 13px;
-  color: var(--color-gray-placeholder);
-}
-
-.recipe-panel-header-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.recipe-form .settings-section {
-  margin: 8px 0;
-}
-
-.radio-group {
-  border: none;
-  padding: 6px 16px;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.radio-group legend {
-  padding: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-primary);
-  margin-bottom: 2px;
-}
-
-.radio-group label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 400;
-}
-
+/* --- Ölçüm adımları şelalesi (waterfall) — docs/05-UI_SPEC.md §7 --- */
 .waterfall-panel {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-y: auto;
+  min-height: calc(100vh - var(--navbar-height));
   background: #f4f7fb;
-  padding: 16px 24px;
+  padding: 16px 24px 32px;
 }
 
 .waterfall-header {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 12px;
@@ -847,6 +735,19 @@ h1, h2, h3, strong {
 .waterfall-header h3 {
   margin: 0;
   color: var(--color-primary);
+}
+
+.waterfall-subtitle {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--color-gray-placeholder);
+}
+
+.waterfall-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .waterfall-status {
@@ -863,6 +764,8 @@ h1, h2, h3, strong {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  max-width: 1100px;
+  margin: 0 auto;
 }
 
 .waterfall-card {
@@ -898,35 +801,6 @@ h1, h2, h3, strong {
   font-variant-numeric: tabular-nums;
 }
 
-/* Reçeteyi Kaydet modalı */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(10, 22, 40, 0.55);
-  padding: 16px;
-}
-
-.modal-box {
-  width: min(420px, 100%);
-  background: var(--color-white);
-  border-radius: 8px;
-  padding: 20px;
-  box-shadow: 0 12px 32px rgba(11, 79, 158, 0.25);
-}
-
-.modal-box h3 {
-  margin: 0 0 12px;
-  color: var(--color-primary);
-}
-
-.modal-box .settings-field {
-  padding: 0 0 12px;
-}
-
 .hidden {
   display: none !important;
 }
@@ -949,29 +823,14 @@ h1, h2, h3, strong {
     flex-basis: 100%;
     justify-content: flex-start;
   }
-
-  .recipe-layout {
-    flex-direction: column;
-    height: auto;
-  }
-
-  .recipe-panel {
-    flex: none;
-    max-width: none;
-    min-width: 0;
-    border-right: none;
-    border-bottom: 1px solid var(--color-border);
-  }
 }
 
 @media (max-width: 800px) {
-  .calibration-layout,
   .manual-layout {
     flex-direction: column;
     padding: 16px;
   }
 
-  .calibration-sidebar,
   .manual-sidebar {
     width: 100%;
   }

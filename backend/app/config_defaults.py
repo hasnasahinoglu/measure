@@ -1,6 +1,8 @@
-"""config.json varsayılanları — Ayarlar paneli sıfırlama + validasyon referansı.
+"""`config.json` varsayılanları — sıfırlama ve doğrulama referansı.
 
-Mimari (docs/02-ARCHITECTURE.md): Vizör + Burst Ölçüm. Canlı/Foto modu ayrımı yok.
+Makineye özgü hiçbir değer koda gömülmez; buradaki değerler yalnızca
+"hiç config yoksa / sıfırla denirse" başlangıç noktasıdır
+(`.cursorrules` KURAL 5).
 """
 
 from __future__ import annotations
@@ -14,53 +16,57 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "port": 8000,
         "allowed_origins": ["*"],
     },
+    # Kamera: üretimde Basler a2A2840-14gc BAS (2840x2840, 14 fps).
+    # Geliştirme PC'sinde source="opencv" + device_index (index veya dosya yolu).
     "camera": {
+        "source": "basler",
         "device_index": 0,
         "capture_backend": "auto",
-        "capture_width": 3840,
-        "capture_height": 2160,
-        "requested_fps": 15,
-        "viewfinder_width": 1920,
-        "viewfinder_height": 1080,
+        "serial_number": None,
+        "exposure_time_us": 0,
+        "gain_db": 0,
+        "grab_timeout_ms": 2000,
+        "capture_width": 2840,
+        "capture_height": 2840,
+        "requested_fps": 14,
+        "viewfinder_width": 1280,
+        "viewfinder_height": 1280,
         "viewfinder_target_fps": 20,
         "viewfinder_jpeg_quality": 80,
         "capture_jpeg_quality": 95,
     },
-    "calibration": {
-        "pixels_per_mm": None,
-        "reference_object": "1 TL",
-        "reference_real_diameter_mm": 26.15,
-        "last_calibrated_at": None,
-        "ui_circle_diameter_px": 300,
-        "ui_circle_step_px": 2,
-        "ui_circle_move_step_px": 5,
+    # Ölçek: pixel_to_mm = 1 pikselin kaç mm olduğu (mm/px).
+    # source="kinematic" değeri, kamera–robot kinematik kalibrasyonundan gelir.
+    "scale": {
+        "pixel_to_mm": None,
+        "source": "manual",
+        "camera_height_mm": None,
+        "reference_distance_mm": None,
+        "updated_at": None,
     },
-    "cv_pipeline": {
-        "circularity_threshold": 0.85,
-        "min_contour_area": 500,
-        "max_contour_area": 0,
-        "gaussian_blur_ksize": 5,
-        "use_morphology": True,
-        "morph_kernel_size": 5,
-        "morph_close_iterations": 1,
-        "threshold_method": "otsu",
-        "adaptive_block_size": 11,
-        "adaptive_c": 2,
-        "use_canny": False,
-        "canny_low": 50,
-        "canny_high": 150,
-        "invert_binary": False,
-        "use_clahe": False,
-        "clahe_clip_limit": 2.0,
-        "clahe_tile_grid": 8,
-        "exclude_border_contours": True,
-        "border_margin_px": 5,
-        "object_selection": "largest",
+    "robot": {
+        "enabled": False,
+        "ip": "192.168.58.2",
+        "tool": 0,
+        "user": 0,
+        "default_vel": 20.0,
+        "auto_connect": False,
+    },
+    "laser": {
+        "enabled": False,
+        "port": "COM3",
+        "baudrate": 9600,
+        "read_timeout_s": 0.5,
+        "manual_distance_mm": None,
+        "static_offset_mm": 0.0,
     },
     "measurement": {
-        "burst_frame_count": 3,
-        "burst_capture_interval_ms": 80,
-        "burst_min_valid_frames": 2,
+        "active_recipe": "round_disk",
+        "frame_count": 3,
+        "frame_interval_ms": 80,
+        "min_valid_frames": 2,
+        "step_preview_width_px": 1080,
+        "step_preview_jpeg_quality": 80,
     },
     "manual_measure": {
         "snap_origin_tolerance_px": 10,
@@ -69,10 +75,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "settings": {
         "unit": "mm",
-    },
-    "pipeline_debug": {
-        "preview_width_px": 1080,
-        "preview_jpeg_quality": 80,
     },
 }
 

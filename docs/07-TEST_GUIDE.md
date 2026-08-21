@@ -1,59 +1,91 @@
-# 07 — Nasıl Çalıştırılır (M9 altyapı)
+# 07 — Çalıştırma, Test ve Sorun Giderme
 
-> Donanım test adımları, config ayarları ve sorun giderme için
-> **`docs/kumpas-m9-kullanici-rehberi.md`** dosyasını kullanın.
-> Bu sayfa yalnızca çalıştırma ve tanı kontrolünü kapsar.
-
-## Backend
+## 1. Backend
 
 ```bash
 cd backend
 pip install -r requirements.txt
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+python -m app.main
 ```
 
-Alternatif: `python -m app.main` (host/port `config.json` → `server` bölümünden).
+Host/port `config.json` → `server` bölümünden okunur. Alternatif:
+`uvicorn app.main:app --reload`.
 
-Ölçüm pipeline logları INFO seviyesinde terminale yazılır (`app.services.cv_pipeline`,
-`app.services.burst_measure`, `app.routers.measurement`).
+Basler kamera için ek olarak `pip install pypylon`; kurulu değilse
+`camera.source = "opencv"` ile geliştirme yapılır. Kurulu olmayan sürücü
+uygulamayı çökertmez, kamera "unavailable" raporlanır.
 
-## Frontend
+### Kamerasız geliştirme
+`config.json` → `camera`:
+```json
+{ "source": "opencv", "device_index": "test_images/disk3/disk3_1.png" }
+```
+Göreli yollar backend köküne göre çözülür. Dosya kaynağı sona gelince başa
+sarar, böylece vizör ve ölçüm akışı kamerasız test edilebilir.
 
-Ayrı bir terminalde:
+## 2. Frontend
 
 ```bash
 cd frontend
 python -m http.server 5500
 ```
+Tarayıcı: `http://localhost:5500`. Backend adresi `frontend/js/main.js` →
+`API_BASE` (varsayılan `http://localhost:8000`).
 
-Tarayıcıda: `http://localhost:5500`  
-(`frontend/js/main.js` içindeki `API_BASE` backend adresine işaret etmeli;
-varsayılan `http://localhost:8000`.)
-
-## Tanı: `/api/diagnostics`
-
-Backend ayaktayken:
+## 3. Testler
 
 ```bash
+cd backend
+python -m pytest
+```
+
+Testler **donanım gerektirmez**: `tests/conftest.py` her teste geçici bir
+`config.json` verir, kamerayı sentetik karelerle (disk / halka / dikdörtgen)
+değiştirir; robot testleri SDK'nın çağrı sözleşmesini taklit eden bir sahte
+modül kullanır.
+
+| Dosya | Kapsam |
+|---|---|
+| `test_units_and_calibration_math.py` | Birim dönüşümü, kinematik ölçek, yükseklik telafisi |
+| `test_vision.py` | Medyan birleştirme, etiket yerleşimi, geometri primitifleri |
+| `test_recipe_registry.py` | Reçete keşfi, çözümleme, çift kayıt hatası |
+| `test_recipes.py` | Üç reçetenin ölçüm doğruluğu, adım kaydı, hata yolları |
+| `test_api.py` | Ölçüm/reçete/ölçek/ayar/tanı uçları, hata kodları |
+| `test_hardware.py` | Lazer ofseti, FR3 istemcisi, kamera kaynak factory'si |
+
+`pytest.ini` yalnızca `tests/` klasörünü toplar — SDK'nın
+`fairino_fr3_sdk/example/Test*.py` dosyaları satıcı örneğidir, test değildir ve
+gerçek robota bağlanmaya çalışır.
+
+## 4. Tanı
+
+```bash
+curl http://localhost:8000/api/health
 curl http://localhost:8000/api/diagnostics
 ```
 
-veya tarayıcıda aynı URL. Tek JSON'da kamera (capture/viewfinder çözünürlük),
-kalibrasyon, pipeline/measurement(burst)/manual özeti döner. Detaylı şema:
-`docs/03-API_SPEC.md` → `GET /api/diagnostics`.
+`/api/diagnostics` tek JSON'da kamera (çözünürlük, son hata), ölçek, robot,
+lazer, reçeteler ve ölçüm ayarlarını döner. Şema: `03-API_SPEC.md` §6.
 
-Hızlı sağlık: `GET /api/health` (`camera_available` alanı).
+## 5. Log okuma
 
-## Loglara bakma
+Loglar INFO seviyesinde terminale yazılır.
 
-| Ne arıyorsunuz? | Logger adı / satır öneki |
+| Ne arıyorsunuz? | Logger |
 |---|---|
-| Kullanılan eşikler (`invert_binary`, `circularity_threshold`, …) | `app.services.cv_pipeline` → `cv_pipeline config:` |
-| Kontur eleme (min_area / max_area / border) | `cv_pipeline contours:` |
-| Ölçüm sonucu / neden yok | `cv_pipeline result:` |
-| Burst medyan birleştirme | `app.services.burst_measure` → `burst_measure combine:` / `burst_measure result:` |
-| Ölç/manuel istek girişi | `app.routers.measurement` → `measurement.measure` / `.manual` |
+| Keşfedilen reçeteler | `app.recipes.registry` |
+| Ölçüm turu (reçete, kare sayısı, mm/px, lazer ofseti) | `app.services.measurement_service` → `measure:` |
+| Ölçüm neden başarısız | aynı logger → `measure: NO_OBJECT_DETECTED` |
+| Kamera açılma/kopma | `app.services.camera_service` |
+| Manuel ölçüm istekleri | `app.routers.measurement` |
 
-Algılama sorunu: önce `/api/diagnostics`, sonra terminalde `rejected_*` ve
-`invert_binary` satırlarına bakın; görsel doğrulama için
-`POST /api/measurement/debug` (`kumpas-m9-kullanici-rehberi.md`).
+## 6. Sık görülen durumlar
+
+| Belirti | Sebep / çözüm |
+|---|---|
+| `503 CAMERA_NOT_AVAILABLE` | Kaynak yolu/index hatalı ya da kamera başka bir uygulamada açık. `/api/diagnostics` → `camera.last_error`. |
+| `400 SCALE_NOT_SET` | Ölçek girilmemiş. Ölçek ekranından mm/px gir. |
+| `404 NO_OBJECT_DETECTED` | Kontrast düşük, parça kadraja değiyor veya reçetenin alan eşiği parçaya uygun değil. Şelale ekranında hangi adımda bozulduğuna bak. |
+| `422 INSUFFICIENT_VALID_FRAMES` | Kareler arasında parça oynuyor veya parlama var. `frame_interval_ms` artır, aydınlatmayı düzelt. |
+| `501 NOT_IMPLEMENTED` | Kinematik kalibrasyon akışı henüz yazılmadı; elle ölçek girişini kullan. |
+| Ölçüm değeri sistematik olarak sapıyor | Kademeli parçada `camera_height_mm` / `reference_distance_mm` girilmemiş olabilir; girilmezse yükseklik telafisi uygulanmaz. |

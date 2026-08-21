@@ -1,8 +1,13 @@
-"""
-Tam config okuma/yazma — docs/03-API_SPEC.md §3, Konfigürasyon Kuralı.
+"""Ayar servisi — `config.json` üzerinde doğrulanmış kısmi güncelleme.
 
-Kamera değişikliği → camera_service.restart_async() (PUT bloklanmaz;
-yanıtta camera_restarting=true). Sunucu → restart_required.
+Kurallar:
+
+- Gelen yama mevcut config ile birleştirilir, `FullConfigModel`'den geçmezse
+  hiçbir şey yazılmaz (yarım/geçersiz config oluşmaz).
+- `scale` bölümünün tek yazarı `scale_service`'tir; Ayarlar panelinden gelen
+  ölçek alanları yok sayılır (tek yazar ilkesi).
+- Kamera ayarı değişirse kamera arka planda yeniden başlatılır; istek beklemez.
+- `server` değişikliği yeniden başlatma gerektirir (yanıtta bildirilir).
 """
 
 from __future__ import annotations
@@ -17,17 +22,16 @@ from app.config_loader import load_config, save_config
 from app.models.schemas import FullConfigModel
 from app.services.camera_service import camera_service
 
-_CALIBRATION_READONLY = frozenset({"pixels_per_mm", "last_calibrated_at"})
 _TOP_LEVEL = frozenset(
     {
         "server",
         "camera",
-        "calibration",
-        "cv_pipeline",
+        "scale",
+        "robot",
+        "laser",
         "measurement",
         "manual_measure",
         "settings",
-        "pipeline_debug",
     }
 )
 
@@ -44,23 +48,19 @@ def get_full_config() -> dict[str, Any]:
 
 
 def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
-    out = deepcopy(base)
+    merged = deepcopy(base)
     for key, value in patch.items():
-        if key in out and isinstance(out[key], dict) and isinstance(value, dict):
-            out[key] = _deep_merge(out[key], value)
+        if key in merged and isinstance(merged[key], dict) and isinstance(value, dict):
+            merged[key] = _deep_merge(merged[key], value)
         else:
-            out[key] = deepcopy(value)
-    return out
-
-
-def _strip_calibration_readonly(cal_patch: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in cal_patch.items() if k not in _CALIBRATION_READONLY}
+            merged[key] = deepcopy(value)
+    return merged
 
 
 def _normalize_patch(raw: dict[str, Any]) -> dict[str, Any]:
     patch = deepcopy(raw)
 
-    # Eski düz şema → settings (geriye uyumluluk: sadece "unit")
+    # Kolaylık: {"unit": "cm"} → {"settings": {"unit": "cm"}}
     if "unit" in patch and "settings" not in patch:
         patch["settings"] = {"unit": patch.pop("unit")}
 
@@ -70,11 +70,8 @@ def _normalize_patch(raw: dict[str, Any]) -> dict[str, Any]:
             f"Bilinmeyen üst alan(lar): {', '.join(sorted(unknown))}"
         )
 
-    if "calibration" in patch and isinstance(patch["calibration"], dict):
-        patch["calibration"] = _strip_calibration_readonly(patch["calibration"])
-        if not patch["calibration"]:
-            patch.pop("calibration", None)
-
+    # Ölçek yalnızca kalibrasyon uç noktasından yazılır.
+    patch.pop("scale", None)
     return patch
 
 
@@ -86,26 +83,16 @@ def update_full_config(raw_patch: dict[str, Any]) -> dict[str, Any]:
     if not patch:
         raise SettingsValidationError("Güncellenecek alan yok.")
 
-    current = load_config()
-    merged = _deep_merge(current, patch)
-
+    merged = _deep_merge(load_config(), patch)
     try:
         validated = FullConfigModel.model_validate(merged)
     except ValidationError as exc:
-        raise SettingsValidationError(
-            "Geçersiz ayar değeri.",
-            details=exc.errors(),
-        ) from exc
+        raise SettingsValidationError("Geçersiz ayar değeri.", details=exc.errors()) from exc
 
-    new_config = validated.model_dump(mode="json")
-    save_config(new_config)
+    save_config(validated.model_dump(mode="json"))
 
-    restart_required: list[str] = []
+    restart_required: list[str] = ["server"] if "server" in patch else []
     camera_restarting = False
-
-    if "server" in patch:
-        restart_required.append("server")
-
     if "camera" in patch:
         camera_service.restart_async()
         camera_restarting = True
@@ -113,32 +100,30 @@ def update_full_config(raw_patch: dict[str, Any]) -> dict[str, Any]:
     return {
         "config": get_full_config(),
         "restart_required": restart_required,
-        "camera_restarted": False,
         "camera_restarting": camera_restarting,
     }
 
 
-def reset_to_defaults(preserve_calibration_result: bool = True) -> dict[str, Any]:
+def reset_to_defaults(preserve_scale: bool = True) -> dict[str, Any]:
+    """Varsayılanlara döner; ölçek (kalibrasyon sonucu) korunur."""
     defaults = get_default_config()
-    if preserve_calibration_result:
-        current = load_config()
-        cal = current.get("calibration", {})
-        defaults["calibration"]["pixels_per_mm"] = cal.get("pixels_per_mm")
-        defaults["calibration"]["last_calibrated_at"] = cal.get("last_calibrated_at")
+    current = load_config()
+    if preserve_scale:
+        defaults["scale"] = deepcopy(current.get("scale", defaults["scale"]))
+    # Aktif reçete seçimi bir "ayar" değil, operatörün o anki işidir.
+    defaults["measurement"]["active_recipe"] = current.get("measurement", {}).get(
+        "active_recipe", defaults["measurement"]["active_recipe"]
+    )
 
     try:
         validated = FullConfigModel.model_validate(defaults)
     except ValidationError as exc:
-        raise SettingsValidationError(
-            "Varsayılan config geçersiz.",
-            details=exc.errors(),
-        ) from exc
+        raise SettingsValidationError("Varsayılan config geçersiz.", details=exc.errors()) from exc
 
     save_config(validated.model_dump(mode="json"))
     camera_service.restart_async()
     return {
         "config": get_full_config(),
         "restart_required": ["server"],
-        "camera_restarted": False,
         "camera_restarting": True,
     }

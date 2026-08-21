@@ -48,6 +48,6 @@ async def put_settings(body: dict[str, Any] = Body(...)):
 @router.post("/reset", response_model=SettingsUpdateResponse)
 async def reset_settings():
     try:
-        return reset_to_defaults(preserve_calibration_result=True)
+        return reset_to_defaults(preserve_scale=True)
     except SettingsValidationError as exc:
         return _validation_error(exc)

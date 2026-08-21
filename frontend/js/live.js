@@ -1,5 +1,5 @@
 /**
- * Canlı ekran — Vizör (düşük çözünürlük, CV yok) + Burst Ölçüm ("Ölç" butonu).
+ * Canlı ekran — vizör (düşük çözünürlük, CV yok) + "Ölç" (reçete ile ölçüm).
  * docs/02-ARCHITECTURE.md, docs/05-UI_SPEC.md §4.
  */
 
@@ -8,13 +8,8 @@ let measuring = false;
 function setLiveStatusHint(text) {
   const el = document.getElementById("live-status-hint");
   if (!el) return;
-  if (!text) {
-    el.classList.add("hidden");
-    el.textContent = "";
-    return;
-  }
-  el.textContent = text;
-  el.classList.remove("hidden");
+  el.textContent = text || "";
+  el.classList.toggle("hidden", !text);
 }
 
 function setLiveLoading(on, text) {
@@ -28,46 +23,67 @@ function setLiveLoading(on, text) {
 
 function updateMeasureButtonState() {
   const btn = document.getElementById("measure-btn");
-  if (!btn) return;
-  btn.disabled = measuring;
-  if (!measuring) {
-    setLiveStatusHint(
-      state.isCalibrated ? "" : "Kalibrasyon gerekli — üstteki Kalibrasyon sekmesini kullanın"
-    );
+  if (btn) btn.disabled = measuring;
+  if (measuring) return;
+
+  if (!isScaleSet()) {
+    setLiveStatusHint("Ölçek tanımlı değil — üstteki Ölçek sekmesini kullanın");
+  } else if (!state.activeRecipe) {
+    setLiveStatusHint("Reçete seçilmedi — üstteki listeden bir parça seçin");
+  } else {
+    setLiveStatusHint("");
   }
 }
 
-function formatMeasurementLabel(m, unit) {
-  if (m.contour_type === "circle") {
-    return `Ø ${m.diameter_value} ${unit} · ${m.id}`;
-  }
-  return `${m.length_value} ${unit} · ${m.id}`;
+/** Ölçüm satırı: daire için "Ø", çizgi/kenar için düz uzunluk. */
+function formatMeasurement(item, fallbackUnit) {
+  const unit = item.unit || fallbackUnit || "mm";
+  const prefix = item.kind === "circle" ? "Ø " : "";
+  return `${item.label}: ${prefix}${item.value} ${unit}`;
 }
 
 function showMeasureResult(data) {
   const panel = document.getElementById("measure-result");
   const img = document.getElementById("measure-result-photo");
   const list = document.getElementById("measure-result-values");
-  const qualityEl = document.getElementById("measure-result-quality");
   if (!panel || !img || !list) return;
 
   img.src = `data:image/jpeg;base64,${data.photo_base64}`;
+
   list.innerHTML = "";
-  (data.measurements || []).forEach((m) => {
+  (data.measurements || []).forEach((item) => {
     const li = document.createElement("li");
-    li.textContent = formatMeasurementLabel(m, data.unit || state.unit || "mm");
+    li.textContent = formatMeasurement(item, data.unit);
     list.appendChild(li);
   });
 
-  const q = data.quality || {};
-  if (qualityEl) {
-    const stdParts = Object.entries(q.stddev_by_id || {}).map(
-      ([id, v]) => `σ(${id})=${Number(v).toFixed(3)}`
-    );
-    qualityEl.textContent =
-      `Kullanılan kare: ${q.frames_valid ?? "?"}/${q.frames_captured ?? "?"}` +
-      (stdParts.length ? ` · ${stdParts.join(", ")}` : "");
+  const recipeEl = document.getElementById("measure-result-recipe");
+  if (recipeEl) {
+    recipeEl.textContent = data.recipe?.display_name || data.recipe?.name || "";
   }
+
+  const qualityEl = document.getElementById("measure-result-quality");
+  if (qualityEl) {
+    const q = data.quality || {};
+    const parts = [
+      `Kare: ${q.frames_valid ?? "?"}/${q.frames_captured ?? "?"}`,
+      q.aggregation === "median" ? "medyan" : q.aggregation,
+    ];
+    if (data.scale?.mm_per_px) {
+      parts.push(`${Number(data.scale.mm_per_px).toFixed(5)} mm/px`);
+    }
+    qualityEl.textContent = parts.filter(Boolean).join(" · ");
+  }
+
+  const notesEl = document.getElementById("measure-result-notes");
+  if (notesEl) {
+    const notes = data.notes || [];
+    notesEl.textContent = notes.join(" · ");
+    notesEl.classList.toggle("hidden", notes.length === 0);
+  }
+
+  const stepsBtn = document.getElementById("measure-result-steps");
+  if (stepsBtn) stepsBtn.disabled = !(data.steps || []).length;
 
   panel.classList.remove("hidden");
 }
@@ -78,8 +94,8 @@ function closeMeasureResult() {
 
 async function runMeasure() {
   if (measuring) return;
-  if (!state.isCalibrated) {
-    showToast("Kalibrasyon gerekli — önce üstteki Kalibrasyon sekmesini kullanın");
+  if (!isScaleSet()) {
+    showToast("Ölçek tanımlı değil — önce üstteki Ölçek sekmesini kullanın");
     return;
   }
 
@@ -88,14 +104,17 @@ async function runMeasure() {
   setLiveLoading(true, "Ölçülüyor… kareler yakalanıyor");
 
   try {
-    const res = await fetch(`${API_BASE}/api/measure`, { method: "POST" });
+    const res = await fetch(`${API_BASE}/api/measure`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recipe: state.activeRecipe, include_steps: true }),
+    });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.message || "Ölçüm başarısız");
-    }
+    if (!res.ok) throw new Error(data.message || "Ölçüm başarısız");
 
-    state.lastMeasurement = { unit: data.unit, measurements: data.measurements };
+    state.lastMeasurement = data;
     showMeasureResult(data);
+    if (typeof renderSteps === "function") renderSteps();
   } catch (err) {
     showToast(err.message || "Ölçüm başarısız");
   } finally {
@@ -111,19 +130,19 @@ function initLiveScreen() {
 
   bindCameraStream(img);
 
-  document.getElementById("measure-btn")?.addEventListener("click", () => {
-    runMeasure();
-  });
-  document.getElementById("measure-result-close")?.addEventListener("click", () => {
+  document.getElementById("measure-btn")?.addEventListener("click", () => runMeasure());
+  document
+    .getElementById("measure-result-close")
+    ?.addEventListener("click", () => closeMeasureResult());
+  document.getElementById("measure-result-steps")?.addEventListener("click", () => {
     closeMeasureResult();
+    if (typeof openStepsScreen === "function") openStepsScreen();
   });
 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     const panel = document.getElementById("measure-result");
-    if (panel && !panel.classList.contains("hidden")) {
-      closeMeasureResult();
-    }
+    if (panel && !panel.classList.contains("hidden")) closeMeasureResult();
   });
 
   updateMeasureButtonState();

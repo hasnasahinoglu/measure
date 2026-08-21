@@ -1,6 +1,6 @@
 /**
  * Ortak video + canvas overlay yardımcısı.
- * Canlı ve kalibrasyon ekranları aynı .video-wrapper paternini kullanır.
+ * Canlı ve manuel ölçüm ekranları aynı .video-wrapper paternini kullanır.
  */
 
 function getCameraStreamUrl() {
@@ -13,7 +13,7 @@ function bindCameraStream(img) {
   if (img.src !== url) img.src = url;
 }
 
-function bindAllCameraStreams(selectors = ["#camera-stream", "#calibration-stream"]) {
+function bindAllCameraStreams(selectors = ["#camera-stream"]) {
   selectors.forEach((sel) => bindCameraStream(document.querySelector(sel)));
 }
 

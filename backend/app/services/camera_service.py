@@ -1,183 +1,129 @@
-"""
-CameraService — docs/02-ARCHITECTURE.md §1/§3, docs/03-API_SPEC.md §1
+"""Kamera servisi — tek okuma thread'i, çok tüketici.
 
-Mimari: "Vizör + Burst Ölçüm". Kamera sürekli olarak ham/tam çözünürlükte
-(`capture_width/height`, ör. 4K) okunur ve thread-safe bir buffer'da tutulur:
-- Vizör (MJPEG stream) bu ham frame'i `viewfinder_width/height`'a **resize
-  ederek** düşük çözünürlükte akıtır — üzerinde HİÇBİR CV işlemi yapılmaz.
-- Burst ölçüm / kalibrasyon / manuel snapshot ham (tam çözünürlük) frame'i
-  doğrudan kullanır (`get_latest_frame`).
+Sorumluluğu **yalnızca** kare tedarik etmektir: sürücüyle konuşmayı
+`FrameSource` adapter'ına devreder, kareyi thread-safe tamponda tutar ve üç
+tüketiciye sunar:
 
-Kamera parametreleri config.json → camera bölümünden okunur (hardcode yok).
-device_index: tamsayı kamera index'i veya video dosya yolu (string).
+- **Vizör** — `get_viewfinder_frame()`: ham kare vizör çözünürlüğüne indirilir.
+  Üzerinde hiçbir görüntü işleme yapılmaz, sadece yeniden boyutlandırma.
+- **Ölçüm** — `capture_burst()`: arka arkaya N ham (tam çözünürlük) kare.
+- **Anlık kare** — `get_latest_frame()`: manuel ölçüm / kalibrasyon.
+
+Görüntü işleme veya ölçüm mantığı burada yoktur (SRP).
 """
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
-from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Optional
 
 import cv2
 import numpy as np
 
 from app.config_loader import load_config
+from app.hardware.camera_sources import create_frame_source
+from app.hardware.interfaces import FrameSource, HardwareUnavailableError
 
-_CAPTURE_BACKENDS: dict[str, int] = {
-    "dshow": cv2.CAP_DSHOW,
-    "msmf": cv2.CAP_MSMF,
-    "v4l2": cv2.CAP_V4L2,
-}
-
-
-def resolve_capture_backend(name: str) -> Optional[int]:
-    """capture_backend adına göre OpenCV flag; 'auto' veya bilinmeyen → None (flag yok)."""
-    key = (name or "auto").strip().lower()
-    if key == "auto":
-        return None
-    return _CAPTURE_BACKENDS.get(key)
-
-
-def resolve_capture_source(raw: Any) -> Union[int, str]:
-    """device_index → int kamera index veya video dosya yolu."""
-    if isinstance(raw, bool):
-        raise ValueError("Geçersiz camera.device_index")
-    if isinstance(raw, int):
-        return raw
-    text = str(raw).strip()
-    if text.isdigit() or (text.startswith("-") and text[1:].isdigit()):
-        return int(text)
-    return text
+logger = logging.getLogger(__name__)
 
 
 class CameraService:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._frame: Optional[np.ndarray] = None
-        self._cap: Optional[cv2.VideoCapture] = None
+        self._source: Optional[FrameSource] = None
         self._thread: Optional[threading.Thread] = None
         self._running = False
         self._available = False
         self._cam_cfg: dict[str, Any] = {}
-        self._is_file_source = False
         self._restarting = False
         self._restart_lock = threading.Lock()
+        self._last_error: Optional[str] = None
 
+    # ------------------------------------------------------------- config
     def _apply_config(self) -> None:
-        self._cam_cfg = load_config()["camera"]
+        self._cam_cfg = dict(load_config()["camera"])
+
+    def _cfg(self) -> dict[str, Any]:
+        if not self._cam_cfg:
+            self._apply_config()
+        return self._cam_cfg
 
     @property
     def viewfinder_jpeg_quality(self) -> int:
-        return int(self._cam_cfg["viewfinder_jpeg_quality"])
+        return int(self._cfg().get("viewfinder_jpeg_quality", 80))
 
     @property
     def capture_jpeg_quality(self) -> int:
-        return int(self._cam_cfg["capture_jpeg_quality"])
+        return int(self._cfg().get("capture_jpeg_quality", 95))
 
     @property
     def viewfinder_target_fps(self) -> float:
-        return float(self._cam_cfg["viewfinder_target_fps"])
+        return float(self._cfg().get("viewfinder_target_fps", 20))
 
     @property
     def viewfinder_size(self) -> tuple[int, int]:
+        cfg = self._cfg()
         return (
-            int(self._cam_cfg.get("viewfinder_width", 1920)),
-            int(self._cam_cfg.get("viewfinder_height", 1080)),
+            int(cfg.get("viewfinder_width", 1280)),
+            int(cfg.get("viewfinder_height", 1280)),
         )
 
+    # ------------------------------------------------------------- yaşam döngüsü
     def is_available(self) -> bool:
         return self._available
 
     def is_restarting(self) -> bool:
         return self._restarting
 
-    def get_diagnostics(self) -> dict[str, Any]:
-        """M9 — /api/diagnostics için kamera özeti (ölçüm mantığını değiştirmez)."""
-        if not self._cam_cfg:
-            self._apply_config()
-        cfg = self._cam_cfg
-        cap_width = int(cfg.get("capture_width", 0))
-        cap_height = int(cfg.get("capture_height", 0))
-        fps: float | None = float(cfg.get("requested_fps", 0)) or None
-        if self._cap is not None:
-            aw = self._cap.get(cv2.CAP_PROP_FRAME_WIDTH)
-            ah = self._cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
-            af = self._cap.get(cv2.CAP_PROP_FPS)
-            if aw and aw > 0:
-                cap_width = int(round(aw))
-            if ah and ah > 0:
-                cap_height = int(round(ah))
-            if af and af > 0:
-                fps = float(af)
-        vf_w, vf_h = self.viewfinder_size
-        return {
-            "is_available": self._available,
-            "is_restarting": self._restarting,
-            "device_index": cfg.get("device_index"),
-            "capture_backend": str(cfg.get("capture_backend", "auto")),
-            "capture_resolution": {"width": cap_width, "height": cap_height},
-            "viewfinder_resolution": {"width": vf_w, "height": vf_h},
-            "fps": fps,
-            "requested_fps": float(cfg.get("requested_fps", 0)),
-            "viewfinder_target_fps": float(cfg.get("viewfinder_target_fps", 0)),
-        }
-
     def start(self) -> None:
         if self._running:
             return
         self._apply_config()
-        cfg = self._cam_cfg
-        source = resolve_capture_source(cfg["device_index"])
-        self._is_file_source = isinstance(source, str)
-
-        if self._is_file_source and not Path(str(source)).exists():
+        source = create_frame_source(self._cam_cfg)
+        try:
+            source.open()
+        except HardwareUnavailableError as exc:
+            self._last_error = str(exc)
             self._available = False
+            logger.warning("Kamera açılamadı: %s", exc)
+            return
+        except Exception as exc:  # pragma: no cover — sürücüye bağlı
+            self._last_error = str(exc)
+            self._available = False
+            logger.exception("Kamera açılırken beklenmeyen hata")
             return
 
-        backend = resolve_capture_backend(str(cfg.get("capture_backend", "auto")))
-        if self._is_file_source or backend is None:
-            self._cap = cv2.VideoCapture(source)
-        else:
-            self._cap = cv2.VideoCapture(source, backend)
-
-        if not self._cap.isOpened():
-            self._available = False
-            self._cap.release()
-            self._cap = None
-            return
-
-        if not self._is_file_source:
-            # Kamera her zaman tam/ham çözünürlükte okunur (burst ölçüm + kalibrasyon
-            # bu çözünürlüğe göre pixels_per_mm hesaplar). Vizör bunu düşürerek gösterir.
-            self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, float(cfg["capture_width"]))
-            self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, float(cfg["capture_height"]))
-            self._cap.set(cv2.CAP_PROP_FPS, float(cfg["requested_fps"]))
-
+        self._source = source
+        self._last_error = None
         self._available = True
         self._running = True
-        self._thread = threading.Thread(target=self._capture_loop, daemon=True)
+        self._thread = threading.Thread(
+            target=self._capture_loop, name="camera-capture", daemon=True
+        )
         self._thread.start()
+        logger.info("Kamera başlatıldı: %s", source.describe())
 
     def stop(self) -> None:
         self._running = False
-        if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=2.0)
-        self._thread = None
-        if self._cap is not None:
-            self._cap.release()
-            self._cap = None
+        thread, self._thread = self._thread, None
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
+        source, self._source = self._source, None
+        if source is not None:
+            source.close()
         with self._lock:
             self._frame = None
         self._available = False
 
     def restart(self) -> None:
-        """Senkron yeniden bağlanma."""
         self.stop()
         self.start()
 
     def restart_async(self) -> bool:
-        """Arka planda yeniden bağlan; PUT'u bloklamaz (docs/02-ARCHITECTURE.md)."""
+        """Arka planda yeniden bağlan — ayar kaydetme isteğini bloklamaz."""
         with self._restart_lock:
             if self._restarting:
                 return False
@@ -194,13 +140,14 @@ class CameraService:
         return True
 
     def _capture_loop(self) -> None:
-        while self._running and self._cap is not None:
-            ok, frame = self._cap.read()
-            if not ok or frame is None:
-                if self._is_file_source:
-                    self._cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                    time.sleep(0.01)
-                    continue
+        while self._running and self._source is not None:
+            try:
+                frame = self._source.read()
+            except Exception as exc:  # pragma: no cover — sürücüye bağlı
+                self._last_error = str(exc)
+                logger.warning("Kare okunamadı: %s", exc)
+                frame = None
+            if frame is None:
                 self._available = False
                 time.sleep(0.05)
                 continue
@@ -208,48 +155,76 @@ class CameraService:
             with self._lock:
                 self._frame = frame
 
+    # ------------------------------------------------------------- kare erişimi
     def get_latest_frame(self) -> Optional[np.ndarray]:
-        """Ham (tam çözünürlük) son frame — burst ölçüm/kalibrasyon/manuel snapshot içindir."""
+        """Son ham (tam çözünürlük) kare."""
         with self._lock:
             if self._frame is None:
                 return None
             return self._frame.copy()
 
     def get_viewfinder_frame(self) -> Optional[np.ndarray]:
-        """Ham frame'i vizör çözünürlüğüne indirger — CV işlemi YOK, sadece resize."""
+        """Ham kareyi vizör çözünürlüğüne indirger — görüntü işleme YOK."""
         frame = self.get_latest_frame()
         if frame is None:
             return None
-        vf_w, vf_h = self.viewfinder_size
-        h, w = frame.shape[:2]
-        if w == vf_w and h == vf_h:
+        target_w, target_h = self.viewfinder_size
+        height, width = frame.shape[:2]
+        if width == target_w and height == target_h:
             return frame
-        return cv2.resize(frame, (vf_w, vf_h), interpolation=cv2.INTER_AREA)
+        return cv2.resize(frame, (target_w, target_h), interpolation=cv2.INTER_AREA)
 
     def capture_burst(self, count: int, interval_ms: int) -> list[np.ndarray]:
-        """Arka arkaya `count` adet ham (tam çözünürlük) frame yakalar.
+        """Arka arkaya `count` ham kare.
 
-        Frame'ler arasında küçük bir bekleme, sensörden taze kare gelmesini
-        sağlamak içindir (aksi halde aynı buffer'daki kare tekrar okunabilir).
+        Kareler arası kısa bekleme sensörden taze kare gelmesini sağlar; aksi
+        halde tampondaki aynı kare birkaç kez okunur ve medyanın gürültü eleme
+        etkisi kaybolur.
         """
         frames: list[np.ndarray] = []
-        for i in range(max(1, count)):
+        total = max(1, int(count))
+        for index in range(total):
             frame = self.get_latest_frame()
             if frame is not None:
                 frames.append(frame)
-            if i < count - 1 and interval_ms > 0:
+            if index < total - 1 and interval_ms > 0:
                 time.sleep(interval_ms / 1000.0)
         return frames
 
     def encode_jpeg(self, frame: np.ndarray, quality: int) -> Optional[bytes]:
-        ok, buf = cv2.imencode(
-            ".jpg",
-            frame,
-            [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)],
+        ok, buffer = cv2.imencode(
+            ".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)]
         )
         if not ok:
             return None
-        return buf.tobytes()
+        return buffer.tobytes()
+
+    # ------------------------------------------------------------------ tanı
+    def get_diagnostics(self) -> dict[str, Any]:
+        cfg = self._cfg()
+        source_info: dict[str, Any] = {}
+        if self._source is not None:
+            source_info = self._source.describe()
+        viewfinder_w, viewfinder_h = self.viewfinder_size
+        frame = self.get_latest_frame()
+        return {
+            "is_available": self._available,
+            "is_restarting": self._restarting,
+            "source": str(cfg.get("source", "opencv")),
+            "device": source_info,
+            "capture_resolution": {
+                "width": int(source_info.get("width") or cfg.get("capture_width", 0) or 0),
+                "height": int(source_info.get("height") or cfg.get("capture_height", 0) or 0),
+            },
+            "viewfinder_resolution": {"width": viewfinder_w, "height": viewfinder_h},
+            "last_frame_resolution": (
+                {"width": int(frame.shape[1]), "height": int(frame.shape[0])}
+                if frame is not None
+                else None
+            ),
+            "fps": source_info.get("fps") or float(cfg.get("requested_fps", 0) or 0) or None,
+            "last_error": self._last_error,
+        }
 
 
 camera_service = CameraService()

@@ -1,6 +1,9 @@
 /**
  * Manuel ölçüm ekranı — docs/05-UI_SPEC.md §5, docs/03-API_SPEC.md §4
- * Snap: config.json → manual_measure (GET /api/settings ile)
+ *
+ * Snapshot üzerinde iki nokta arası uzaklık; ölçek (mm/px) backend'den gelir.
+ * Son reçete ölçümü varsa konturları soluk referans olarak çizilir ve dairenin
+ * merkezi snap orijini olur.
  */
 
 let manualLines = [];
@@ -30,9 +33,7 @@ function getManualEls() {
 }
 
 function resolveManualOrigin(measurements, img) {
-  const circle = (measurements || []).find(
-    (m) => m.contour_type === "circle" && m.center_px
-  );
+  const circle = (measurements || []).find((m) => m.kind === "circle" && m.center_px);
   if (circle) {
     return { x: circle.center_px[0], y: circle.center_px[1] };
   }
@@ -57,14 +58,14 @@ function redrawManualCanvas() {
     ctx.fillStyle = "rgba(11, 79, 158, 0.35)";
     ctx.lineWidth = Math.max(1, width / 640);
     for (const m of manualRefMeasurements) {
-      if (m.contour_type === "circle" && m.center_px) {
+      if (m.kind === "circle" && m.center_px) {
         const cx = m.center_px[0] * sx;
         const cy = m.center_px[1] * sy;
-        const r = ((m.diameter_px || 0) / 2) * sx;
+        const r = ((m.value_px || 0) / 2) * sx;
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
         ctx.stroke();
-      } else if (m.contour_type === "line" && m.from_px && m.to_px) {
+      } else if (m.kind === "segment" && m.from_px && m.to_px) {
         ctx.beginPath();
         ctx.moveTo(m.from_px[0] * sx, m.from_px[1] * sy);
         ctx.lineTo(m.to_px[0] * sx, m.to_px[1] * sy);
@@ -238,14 +239,13 @@ function closeManualScreen() {
 }
 
 async function openManualScreen() {
-  await refreshCalibrationStatus();
+  await refreshScaleStatus();
   await loadManualSnapOpts();
 
   const { img, canvas, warning, unitLabel } = getManualEls();
   if (unitLabel) unitLabel.textContent = state.unit || "mm";
 
-  const calibrated = Boolean(state.isCalibrated);
-  warning?.classList.toggle("hidden", calibrated);
+  warning?.classList.toggle("hidden", isScaleSet());
 
   try {
     const res = await fetch(`${API_BASE}/api/camera/snapshot`);
@@ -323,8 +323,8 @@ async function onManualClick(e) {
     return;
   }
 
-  if (!state.isCalibrated) {
-    showToast("Kalibrasyon gerekli — ölçüm yapılamaz");
+  if (!isScaleSet()) {
+    showToast("Ölçek tanımlı değil — ölçüm yapılamaz");
     return;
   }
 

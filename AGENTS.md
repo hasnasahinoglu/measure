@@ -1,30 +1,54 @@
 # Kumpas — Agent Talimatı
 
-Bu depo, "Kumpas" adlı OpenCV tabanlı nesne ölçüm sisteminin **tam dokümantasyonu** ve **başlangıç iskeleti** ile birlikte gelir. Kod henüz yazılmadı — dosya yapısı ve klasörler hazır, dokümanlar tamamlanmış durumda.
+Kumpas, Basler kamera + Fairino FR3 robot kol + Panasonic lazer sensörü ile
+çalışan bir temassız parça ölçüm sistemidir. Backend FastAPI, frontend saf
+HTML/CSS/JS'tir. Kod ve dokümanlar bu mimariye göre yazılmıştır.
 
-## Sana Düşen Görev
+## Okuma sırası
+`.cursorrules` → `docs/01-PRD.md` → `docs/02-ARCHITECTURE.md` →
+`docs/03-API_SPEC.md` → `docs/04-MEASUREMENT_RECIPES.md` →
+`docs/05-UI_SPEC.md` → `docs/06-TASKS.md` → `docs/07-TEST_GUIDE.md`.
 
-1. `docs/` klasöründeki dokümanları **sırayla oku**: `01-PRD.md` → `02-ARCHITECTURE.md` → `03-API_SPEC.md` → `04-CV_PIPELINE.md` → `05-UI_SPEC.md` → `06-TASKS.md`.
-2. `docs/06-TASKS.md` içindeki görevleri **birebir sırayla** uygula. Bir görevi atlamadan, bir öncekini bitirmeden bir sonrakine geçme.
-3. Her görevi tamamladığında `docs/06-TASKS.md` içindeki ilgili kutuyu `- [x]` olarak işaretle.
-4. Kod, `backend/` ve `frontend/` altındaki mevcut iskelet klasör/dosya yapısına uygun şekilde yazılmalı (bkz. `02-ARCHITECTURE.md` §2 — klasör yapısı zaten oluşturuldu, sadece dosya içerikleri dolduracaksın).
-5. Dokümanlarla çelişen hiçbir tasarım/mimari karar alma. Bir çelişki/eksiklik fark edersen: önce ilgili dokümanı güncelle (değişikliği ve gerekçesini kısaca belirt), sonra koda geç.
-6. Dokümanlarda "sen karar ver" diye bırakılmış hiçbir açık nokta yoktur — tüm kararlar netleştirilmiştir. İnce ayar gereken sayısal eşikler test edilerek kalibre edilir; değerler `config.json`'da tutulur (aşağıdaki Konfigürasyon Kuralı).
+Bekleyen işler `docs/06-TASKS.md` içindedir; bir görevi bitirince kutusunu
+`- [x]` yap. Dokümanlarla çelişen bir tasarım kararı alma; eksik/çelişkili bir
+şey görürsen önce ilgili dokümanı gerekçesiyle güncelle, sonra kodu yaz.
 
-## Konfigürasyon Kuralı
-Geliştirme PC'si ile test PC'si / kamera farklı olabilir. **Makineye veya ortama özgü hiçbir değer kodda hardcode edilmez** — tamamı `backend/config.json` üzerinden okunur (`app/config_loader.py`). Buna host/port, CORS origin'leri, kamera index/backend, çözünürlük, FPS, JPEG kalitesi, CV eşikleri, zamanlama ve UI adım/boyut değerleri dahildir. Yeni ayarlanabilir bir davranış eklerken önce ilgili dokümandaki `config.json` şemasını güncelle, sonra kodu config'ten okuyacak şekilde yaz. Fiziksel birim dönüşüm sabitleri (`1 cm = 10 mm` gibi) bunun dışındadır.
+## Kesin kararlar
+- **Reçeteler kod modülüdür.** Her parça tipinin ölçüm akışı
+  `backend/app/recipes/parts/*.py` içinde bir `MeasurementRecipe` alt sınıfıdır
+  ve `@register` ile kayıt defterine girer. Arayüzde CV parametresi (blur,
+  eşikleme, morfoloji) ayarlanmaz; reçete oluşturma/silme ucu yoktur.
+- **Kalibrasyon kinematiktir.** Ölçek (mm/px), kamera sabitken robotun bilinen
+  bir mesafe kaydırılması ve piksel kaymasının ölçülmesiyle bulunur. Eski
+  "referans nesne / hedef kağıdı" kalibrasyonu kaldırılmıştır. Akış henüz
+  yazılmadı; matematik `app/camera_robot_calibration/` içinde hazır ve testlidir.
+- **Kanonik ölçek `mm_per_px`'tir** (config alan adı: `scale.pixel_to_mm`).
+  `pixels_per_mm` kavramı kullanılmaz.
+- **Kademeli parçalar:** her yüzey kendi kalınlığına göre düzeltilmiş ölçekle
+  ölçülür (`ctx.circle(..., thickness_mm=…)`).
+- **Vizör + tetiklenen ölçüm:** canlı akışta CV yok; ölçüm "Ölç" ile N kare
+  üzerinde çalışır ve medyan alınır. Eski canlı/foto mod ayrımı yoktur.
+- **Ölçüm geçmişi / veritabanı yok.** `config.json` bir veritabanı değil, sistem
+  konfigürasyonudur.
+- **Donanıma her zaman arayüz üzerinden erişilir**
+  (`app/hardware/interfaces.py`). Fairino SDK'sı yalnızca
+  `app/robot/client.py` içinden çağrılır — ayrıntılı kural `.cursorrules`
+  KURAL 1'de.
+- **Fotoğraf birleştirme/yamama kodu yazılmayacak** (mimari izin verir, iş
+  kapsam dışı).
 
-## Kesin Kararlar (özet — detaylar docs/ içinde)
-- Kamera doğrudan backend'e bağlı (USB/CSI), `cv2.VideoCapture`; cihaz parametreleri `config.json` → `camera`.
-- Hem canlı hem foto (N-frame ortalama) ölçüm modu var, ayarlardan seçilir.
-- **Ölçüm geçmişi / veritabanı yok.** Sadece anlık gösterim. `config.json` bir veritabanı değildir; sunucu/kamera, kalibrasyon oranı ve kullanıcı ayarlarını tutan sistem konfigürasyon dosyasıdır.
-- Backend: Python FastAPI, modüler router+service katmanları.
-- Frontend: saf HTML/CSS/JS, mavi-beyaz resmi tema.
+## Konfigürasyon kuralı
+Makineye veya ortama özgü hiçbir değer kodda hardcode edilmez; tamamı
+`backend/config.json` üzerinden okunur (`app/config_loader.py`). Buna host/port,
+CORS, kamera kaynağı/çözünürlük/FPS/JPEG kalitesi, robot IP, lazer portu, ölçüm
+zamanlaması ve önizleme boyutları dahildir. Yeni ayarlanabilir bir davranış
+eklerken önce `docs/02-ARCHITECTURE.md` §4 şemasını güncelle, sonra kodu
+config'ten okuyacak şekilde yaz. Fiziksel sabitler (`1 cm = 10 mm`) bunun
+dışındadır. `scale` bölümünü yalnızca `scale_service` yazar.
 
-## Çalıştırma (implementasyon sonrası)
+## Çalıştırma
 ```bash
-cd backend
-pip install -r requirements.txt
-python -m app.main
+cd backend && pip install -r requirements.txt && python -m app.main
+cd frontend && python -m http.server 5500
+cd backend && python -m pytest        # donanım gerekmez
 ```
-`host` / `port` değerleri `config.json` → `server` bölümünden okunur. Frontend için `frontend/index.html` dosyasını bir statik sunucu (ör. `python -m http.server`) ile veya doğrudan tarayıcıda açarak servis et; `frontend/js/main.js` içinde backend URL'sini yapılandır.

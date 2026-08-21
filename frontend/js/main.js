@@ -1,24 +1,35 @@
 /**
- * Kumpas — Genel uygulama state'i, ekran geçişleri, sistem banner.
- * Mimari: Vizör (canlı, CV yok) + Burst Ölçüm ("Ölç" butonu) — docs/02-ARCHITECTURE.md.
+ * Kumpas — genel uygulama state'i, ekran geçişleri, sistem banner'ı.
+ *
+ * Mimari (docs/02-ARCHITECTURE.md): vizör canlıdır ama üzerinde CV yoktur.
+ * Ölçüm, "Ölç" butonuyla tetiklenir ve backend'deki **reçete modülü** tarafından
+ * yapılır. Arayüzde CV parametresi (blur/eşik/morfoloji) yoktur — sadece reçete
+ * seçilir.
  */
 
 const API_BASE = "http://localhost:8000";
 
 const state = {
   unit: "mm",
-  isCalibrated: false,
-  referenceObjectName: "1 TL",
-  referenceRealDiameterMm: 26.15,
-  uiCircleDiameterPx: 300,
-  uiCircleStepPx: 2,
-  uiCircleMoveStepPx: 5,
-  /** Son başarılı burst ölçümü — manuel ölçüm ekranında orijin ipucu için. */
-  lastMeasurement: null,
-  /** ADIM 3 — Cisim/Reçete yönetimi (recipes.js) */
-  activeRecipeName: null,
+  /** GET /api/calibration/status yanıtı — ölçek (mm/px) durumu. */
+  scale: {
+    is_set: false,
+    pixel_to_mm: null,
+    source: "manual",
+    camera_height_mm: null,
+    reference_distance_mm: null,
+    updated_at: null,
+  },
+  /** Backend'de kayıtlı reçete modülleri (GET /api/recipes). */
   recipes: [],
+  activeRecipe: null,
+  /** Son başarılı ölçüm — adımlar şelalesi ve manuel ekran bunu kullanır. */
+  lastMeasurement: null,
 };
+
+function isScaleSet() {
+  return Boolean(state.scale?.is_set);
+}
 
 function showToast(message, durationMs = 2500) {
   const toast = document.getElementById("toast");
@@ -30,7 +41,7 @@ function showToast(message, durationMs = 2500) {
 }
 
 /**
- * Üst sistem banner'ı — restart / kamera / kalibrasyon uyarıları.
+ * Üst sistem banner'ı — kamera yeniden bağlanma / restart uyarıları.
  * @param {string} message
  * @param {"info"|"warn"|"danger"} [tone]
  * @param {{ sticky?: boolean, durationMs?: number }} [opts]
@@ -54,8 +65,7 @@ function hideAppBanner() {
 
 function showScreen(screenId) {
   document.querySelectorAll(".screen").forEach((el) => el.classList.add("hidden"));
-  const target = document.getElementById(screenId);
-  if (target) target.classList.remove("hidden");
+  document.getElementById(screenId)?.classList.remove("hidden");
 }
 
 function setCameraStreamSources() {
@@ -70,26 +80,21 @@ function toggleSettingsPanel() {
   document.getElementById("settings-panel")?.classList.toggle("hidden");
 }
 
-async function refreshCalibrationStatus() {
+/** Ölçek durumunu backend'den alır ve buna bağlı arayüzü tazeler. */
+async function refreshScaleStatus() {
   try {
     const res = await fetch(`${API_BASE}/api/calibration/status`);
     if (!res.ok) return;
-    const data = await res.json();
-    state.isCalibrated = Boolean(data.is_calibrated);
-    state.referenceObjectName = data.reference_object ?? state.referenceObjectName;
-    state.referenceRealDiameterMm = data.reference_real_diameter_mm ?? 26.15;
-    state.uiCircleDiameterPx = data.ui_circle_diameter_px ?? 300;
-    state.uiCircleStepPx = data.ui_circle_step_px ?? 2;
-    state.uiCircleMoveStepPx = data.ui_circle_move_step_px ?? 5;
-    if (typeof updateMeasureButtonState === "function") updateMeasureButtonState();
+    state.scale = await res.json();
   } catch (_) {
     /* backend henüz ayakta olmayabilir */
   }
+  if (typeof renderScalePanel === "function") renderScalePanel();
+  if (typeof updateMeasureButtonState === "function") updateMeasureButtonState();
 }
 
 function initNavbar() {
-  const toggle = document.getElementById("settings-toggle");
-  toggle?.addEventListener("click", (e) => {
+  document.getElementById("settings-toggle")?.addEventListener("click", (e) => {
     e.stopPropagation();
     toggleSettingsPanel();
   });
@@ -105,26 +110,24 @@ function initNavbar() {
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     const panel = document.getElementById("settings-panel");
-    if (panel && !panel.classList.contains("hidden")) {
-      closeSettingsPanel();
-    }
+    if (panel && !panel.classList.contains("hidden")) closeSettingsPanel();
   });
 
-  document.getElementById("nav-calibration-btn")?.addEventListener("click", () => {
+  document.getElementById("nav-scale-btn")?.addEventListener("click", () => {
     closeSettingsPanel();
-    if (typeof openCalibrationScreen === "function") openCalibrationScreen();
+    if (typeof openScaleScreen === "function") openScaleScreen();
   });
 
-  document.getElementById("nav-recipe-page-btn")?.addEventListener("click", () => {
+  document.getElementById("nav-steps-btn")?.addEventListener("click", () => {
     closeSettingsPanel();
-    if (typeof openRecipeScreen === "function") openRecipeScreen();
+    if (typeof openStepsScreen === "function") openStepsScreen();
   });
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
   initNavbar();
   setCameraStreamSources();
-  await refreshCalibrationStatus();
-  if (typeof loadRecipesIntoNavbar === "function") await loadRecipesIntoNavbar();
+  await refreshScaleStatus();
+  if (typeof loadRecipes === "function") await loadRecipes();
   showScreen("live-screen");
 });

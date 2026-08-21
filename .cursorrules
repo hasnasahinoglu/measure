@@ -1,0 +1,92 @@
+# Kumpas — Proje Kuralları
+
+Kumpas; Basler kamera + Fairino FR3 robot kolu + Panasonic lazer mesafe sensöründen
+oluşan bir endüstriyel ölçüm hücresidir. Ölçüm mantığı parçaya özel **reçete
+modülleri** (Python sınıfları) içinde yaşar.
+
+---
+
+## KURAL 1 — Fairino robot kolu (ZORUNLU)
+
+**KURAL: Fairino robot kolu (SDK) ile ilgili herhangi bir kod yazmadan önce
+KESİNLİKLE SDK'ya uygun hareket et ve `backend/app/robot/examples/` klasörüne bak.
+Bağlantı, hata yönetimi ve hareket komutları için oradaki yapıyı birebir temel al.
+Eğer yapılmak istenen işin örneği yoksa, kodu doğrudan SDK'nın imza ve kurallarına
+göre yaz.**
+
+Bu depodaki fiziksel konumlar:
+
+| Ne | Yol |
+|---|---|
+| Örnek scriptler (95 adet) | `backend/app/robot/fairino_fr3_sdk/example/` |
+| SDK kaynağı (~14.400 satır) | `backend/app/robot/fairino_fr3_sdk/Robot.py` |
+| **Token-dostu imza özeti** | `backend/app/robot/api_signatures.md` |
+| Bizim tek sarmalayıcımız | `backend/app/robot/client.py` |
+
+Çalışma sırası: **(1)** `api_signatures.md` içinde ilgili metodu bul → **(2)**
+`example/` altında o metodu kullanan bir script var mı diye bak, varsa birebir o
+kalıbı uygula → **(3)** yoksa `Robot.py` içindeki gerçek imzayı oku ve ona göre yaz.
+Asla imza/dönüş tipi tahmin etme.
+
+SDK'nın değişmez sözleşmeleri (örneklerden doğrulanmıştır):
+
+- Bağlantı: `from fairino import Robot` → `robot = Robot.RPC("192.168.58.2")`.
+  Bağlantı `__init__` içinde kurulur; XML-RPC 20003, realtime state soketi 20004.
+- Bağlantı kontrolü: `robot.is_conect` (SDK'daki yazım hatası korunur, `is_connect` DEĞİL).
+- **Komut** metodları (`MoveJ`, `MoveL`, `StartJOG`, …) yalnızca `int` hata kodu döner;
+  `0` başarıdır (`RobotError.ERR_SUCCESS`).
+- **Sorgu** metodları `(error_code, data)` tuple döner: `error, pos = robot.GetActualTCPPose()`.
+- Her çağrının dönüşü kontrol edilir; hata kodu asla sessizce yutulmaz.
+
+SDK dosyaları **vendor** kodudur: `backend/app/robot/fairino_fr3_sdk/` altındaki
+hiçbir dosyayı (Robot.py, example/*) düzenlemeyin, yeniden biçimlendirmeyin.
+
+## KURAL 2 — Donanım erişimi port/adapter üzerinden
+
+Kamera, robot ve lazer yalnızca `backend/app/hardware/interfaces.py` içindeki
+protokoller (`FrameSource`, `RobotArm`, `LaserSensor`) üzerinden kullanılır.
+Reçeteler, router'lar veya servisler `pypylon`/`fairino`/`serial` gibi somut
+sürücüleri doğrudan import ETMEZ — enjekte edilen arayüzü kullanır (DIP).
+Sürücü kütüphaneleri opsiyoneldir: kurulu değilse uygulama açılmaya devam eder,
+ilgili donanım "unavailable" raporlanır.
+
+## KURAL 3 — Ölçüm mantığı reçete modülündedir
+
+- Yeni bir parça = `backend/app/recipes/parts/` altında yeni bir dosya + `@register`.
+  Çekirdek kodda (registry, servis, router, UI) değişiklik gerekmez (OCP).
+- Reçeteler `MeasurementRecipe` arayüzünü uygular; her ölçüm adımı
+  `ctx.steps.timed(...)` bloğu içinde kaydedilir ve UI'daki şelalede görünür.
+  Yazım rehberi: `docs/04-MEASUREMENT_RECIPES.md`.
+- Arayüzden CV parametresi (blur/threshold/morfoloji/kontur) ayarlanmaz.
+  Bu tür eşikler ilgili reçete modülünün kendi içinde, o parçaya özel sabitlerdir.
+  Reçete UI'da yalnızca bir **dropdown** listeden seçilir.
+
+## KURAL 4 — Kalibrasyon
+
+Tek geçerli yöntem **Kinematik Kalibrasyon**'dur: kamera sabitken robot X ve Y
+ekseninde bilinen bir mesafe (ör. 10 mm) kaydırılır, görüntüdeki piksel kayması
+ölçülür ve `pixel_to_mm` (mm/piksel) bulunur; parça kalınlığı/çalışma yüksekliği
+`camera_robot_calibration/height_compensation.py` ile hesaba katılır.
+Eski "referans nesne / hedef kağıdı / ekrandaki daireyi elle oturt" yaklaşımı
+tamamen kaldırılmıştır — geri getirilmez.
+
+## KURAL 5 — Konfigürasyon
+
+Makineye/ortama özgü hiçbir değer koda gömülmez; tamamı `backend/config.json`
+üzerinden `app/config_loader.py` ile okunur (IP adresleri, port, kamera seri no,
+çözünürlük, `pixel_to_mm`, lazer offset, robot hızları…). Fiziksel birim sabitleri
+(`1 cm = 10 mm`) bunun dışındadır. Yeni ayar eklerken önce
+`app/config_defaults.py` + `docs/02-ARCHITECTURE.md` şemasını güncelle.
+
+## KURAL 6 — Lazer (şu an manuel)
+
+Panasonic HG-F13A-A-P okumaları henüz güvenilir değil. Kod **lazerden veri
+okuyacakmış gibi** yazılır: `LaserSensor` arayüzü ve `get_laser_offset()` vardır,
+şimdilik config'ten gelen statik değeri döner. Çağıran taraf, değerin manuel mi
+canlı mı olduğunu bilmek zorunda kalmadan çalışır.
+
+## KURAL 7 — Dil ve stil
+
+- Kod/dokümantasyon yorumları Türkçe; kod tanımlayıcıları (isimler) İngilizce.
+- Yorum yalnızca kodun söyleyemediğini (kısıt, gerekçe, birim) anlatır.
+- Değişiklik sonrası: `cd backend && python -m pytest -q` yeşil olmalı.
