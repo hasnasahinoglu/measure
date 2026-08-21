@@ -191,6 +191,68 @@ class BaslerFrameSource:
         except Exception as exc:  # pragma: no cover — donanıma bağlı
             logger.warning("Basler düğümü ayarlanamadı: %s=%s (%s)", node_name, value, exc)
 
+    def _try_set_path(self, path: str, value: Any) -> None:
+        """`StreamGrabber.MaxNumBuffer` gibi noktalı yolları yazar."""
+        target: Any = self._camera
+        for attribute in path.split(".")[:-1]:
+            target = getattr(target, attribute, None)
+            if target is None:
+                return
+        node = getattr(target, path.rsplit(".", 1)[-1], None)
+        if node is None:
+            return
+        try:
+            node.SetValue(value)
+        except Exception as exc:  # pragma: no cover — donanıma bağlı
+            logger.warning("Basler düğümü ayarlanamadı: %s=%s (%s)", path, value, exc)
+
+    def _try_set_stream_node(self, node_name: str, value: Any) -> None:
+        """Stream grabber düğüm haritasındaki (kamera dışı) düğümleri yazar."""
+        camera = self._camera
+        if camera is None:
+            return
+        try:
+            node_map = camera.GetStreamGrabberNodeMap()
+            node = node_map.GetNode(node_name)
+            if node is None:
+                return
+            node.SetValue(value)
+        except Exception as exc:  # pragma: no cover — donanıma bağlı
+            logger.warning(
+                "Basler stream düğümü ayarlanamadı: %s=%s (%s)", node_name, value, exc
+            )
+
+    def _apply_transport_settings(self) -> None:
+        """GigE aktarım ayarları — paket kaybını ve "kare alınamadı" hatalarını azaltır.
+
+        Değerlerin tamamı `config.json` → `camera` altındadır; ağ/anahtar
+        donanımına göre değiştirilmesi gereken makineye özgü ayarlardır.
+        Düğümlerin bir kısmı modele/sürücüye göre bulunmayabilir; bulunmayan
+        düğüm sessizce atlanır (kamera yine çalışır, sadece varsayılanla).
+        """
+        packet_size = int(self._cfg.get("packet_size_bytes", 0) or 0)
+        if packet_size > 0:
+            self._try_set("GevSCPSPacketSize", packet_size)
+
+        inter_packet_delay = int(self._cfg.get("inter_packet_delay", 0) or 0)
+        if inter_packet_delay > 0:
+            self._try_set("GevSCPD", inter_packet_delay)
+
+        max_num_buffer = int(self._cfg.get("max_num_buffer", 0) or 0)
+        if max_num_buffer > 0:
+            self._try_set_path("StreamGrabber.MaxNumBuffer", max_num_buffer)
+
+        if bool(self._cfg.get("enable_resend_request", True)):
+            self._try_set_stream_node("ResendRequestEnable", True)
+
+        max_transfer_size = int(self._cfg.get("max_transfer_size", 0) or 0)
+        if max_transfer_size > 0:
+            self._try_set_path("StreamGrabber.MaximumTransferSize", max_transfer_size)
+
+        frame_retention_us = int(self._cfg.get("frame_retention_us", 0) or 0)
+        if frame_retention_us > 0:
+            self._try_set_stream_node("FrameRetention", frame_retention_us)
+
     def open(self) -> None:
         pylon = self._import_pylon()
         self._pylon = pylon
@@ -201,6 +263,10 @@ class BaslerFrameSource:
         info = camera.GetDeviceInfo()
         self._model = str(info.GetModelName())
         self._serial = str(info.GetSerialNumber())
+
+        # Aktarım ayarları görüntü ayarlarından ÖNCE yazılır: paket boyutu ve
+        # tampon sayısı, ilk kare alınmadan önce geçerli olmak zorundadır.
+        self._apply_transport_settings()
 
         width = int(self._cfg.get("capture_width", 0) or 0)
         height = int(self._cfg.get("capture_height", 0) or 0)
@@ -259,7 +325,7 @@ class BaslerFrameSource:
         camera, pylon = self._camera, self._pylon
         if camera is None or pylon is None or self._converter is None:
             return None
-        timeout_ms = int(self._cfg.get("grab_timeout_ms", 2000) or 2000)
+        timeout_ms = int(self._cfg.get("grab_timeout_ms", 15000) or 15000)
         result = camera.RetrieveResult(timeout_ms, pylon.TimeoutHandling_Return)
         if result is None:
             return None
@@ -279,6 +345,14 @@ class BaslerFrameSource:
             "height": int(self._cfg.get("capture_height", 0) or 0),
             "fps": float(self._cfg.get("requested_fps", 0) or 0) or None,
             "exposure_time_us": float(self._cfg.get("exposure_time_us", 0) or 0) or None,
+            "transport": {
+                "packet_size_bytes": int(self._cfg.get("packet_size_bytes", 0) or 0),
+                "inter_packet_delay": int(self._cfg.get("inter_packet_delay", 0) or 0),
+                "max_num_buffer": int(self._cfg.get("max_num_buffer", 0) or 0),
+                "max_transfer_size": int(self._cfg.get("max_transfer_size", 0) or 0),
+                "frame_retention_us": int(self._cfg.get("frame_retention_us", 0) or 0),
+                "enable_resend_request": bool(self._cfg.get("enable_resend_request", True)),
+            },
         }
         camera = self._camera
         if camera is not None:

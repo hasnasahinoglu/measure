@@ -52,8 +52,9 @@ ilgili donanım "unavailable" raporlanır.
 
 ## KURAL 3 — Ölçüm mantığı reçete modülündedir
 
-- Yeni bir parça = `backend/app/recipes/parts/` altında yeni bir dosya + `@register`.
-  Çekirdek kodda (registry, servis, router, UI) değişiklik gerekmez (OCP).
+- Yeni bir parça = `backend/app/recipes/parts/` altında yeni bir dosya (adımları
+  çoksa `backend/app/recipes/<parça>/` paketi) + `@register`. Çekirdek kodda
+  (registry, servis, router, UI) değişiklik gerekmez (OCP).
 - Reçeteler `MeasurementRecipe` arayüzünü uygular; her ölçüm adımı
   `ctx.steps.timed(...)` bloğu içinde kaydedilir ve UI'daki şelalede görünür.
   Yazım rehberi: `docs/04-MEASUREMENT_RECIPES.md`.

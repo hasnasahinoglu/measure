@@ -1,8 +1,13 @@
 """Reçete kayıt defteri — açık/kapalı ilkesi (OCP) sınırı.
 
-`parts/` altındaki modüller içe aktarıldığında `@register` dekoratörü kendini
-buraya yazar. Yeni parça eklemek için burada veya servis/router/UI katmanında
-hiçbir şey değişmez.
+İki yerleşim de keşfedilir:
+
+- `parts/<parca>.py` — tek dosyaya sığan reçeteler.
+- `<parca>/` paketi   — birden çok modüle yayılan reçeteler (örn. `disk3/`);
+  paketin `__init__.py`'si reçete sınıfını içe aktarır.
+
+Modül içe aktarıldığında `@register` dekoratörü kendini buraya yazar. Yeni parça
+eklemek için burada veya servis/router/UI katmanında hiçbir şey değişmez.
 """
 
 from __future__ import annotations
@@ -18,6 +23,9 @@ from app.recipes.base import MeasurementRecipe
 logger = logging.getLogger(__name__)
 
 PARTS_PACKAGE = "app.recipes.parts"
+RECIPES_PACKAGE = "app.recipes"
+#: Reçete taşımayan altyapı modülleri (paket taramasında atlanır).
+_INFRASTRUCTURE_MODULES = frozenset({"base", "registry", "parts"})
 
 
 class RecipeNotFoundError(KeyError):
@@ -31,8 +39,13 @@ class DuplicateRecipeError(ValueError):
 class RecipeRegistry:
     """Reçete sınıflarını adlarıyla tutar ve tek örnek (singleton) üretir."""
 
-    def __init__(self, parts_package: str = PARTS_PACKAGE) -> None:
+    def __init__(
+        self,
+        parts_package: str = PARTS_PACKAGE,
+        recipes_package: str = RECIPES_PACKAGE,
+    ) -> None:
         self._parts_package = parts_package
+        self._recipes_package = recipes_package
         self._classes: dict[str, Type[MeasurementRecipe]] = {}
         self._instances: dict[str, MeasurementRecipe] = {}
         self._discovered = False
@@ -53,26 +66,37 @@ class RecipeRegistry:
         return recipe_cls
 
     # ------------------------------------------------------------- keşif
+    def _import(self, module_name: str) -> None:
+        try:
+            importlib.import_module(module_name)
+        except Exception:
+            # Bozuk bir reçete tüm sistemi düşürmemeli; log'a yazıp geç.
+            logger.exception("Reçete modülü yüklenemedi: %s", module_name)
+
+    def _submodules(self, package_name: str, packages_only: bool = False) -> list[str]:
+        try:
+            package = importlib.import_module(package_name)
+        except ModuleNotFoundError:
+            logger.warning("Reçete paketi bulunamadı: %s", package_name)
+            return []
+        names: list[str] = []
+        for module in pkgutil.iter_modules(package.__path__):
+            if module.name.startswith("_") or module.name in _INFRASTRUCTURE_MODULES:
+                continue
+            if packages_only and not module.ispkg:
+                continue
+            names.append(f"{package_name}.{module.name}")
+        return names
+
     def discover(self, force: bool = False) -> None:
-        """`parts` paketindeki tüm modülleri içe aktarır (bir kez)."""
+        """`parts` modüllerini ve parça paketlerini içe aktarır (bir kez)."""
         with self._lock:
             if self._discovered and not force:
                 return
-            try:
-                package = importlib.import_module(self._parts_package)
-            except ModuleNotFoundError:
-                logger.warning("Reçete paketi bulunamadı: %s", self._parts_package)
-                self._discovered = True
-                return
-            for module in pkgutil.iter_modules(package.__path__):
-                if module.name.startswith("_"):
-                    continue
-                full_name = f"{self._parts_package}.{module.name}"
-                try:
-                    importlib.import_module(full_name)
-                except Exception:
-                    # Bozuk bir reçete tüm sistemi düşürmemeli; log'a yazıp geç.
-                    logger.exception("Reçete modülü yüklenemedi: %s", full_name)
+            for module_name in self._submodules(self._parts_package):
+                self._import(module_name)
+            for module_name in self._submodules(self._recipes_package, packages_only=True):
+                self._import(module_name)
             self._discovered = True
             logger.info("Reçete keşfi tamam: %s", sorted(self._classes))
 

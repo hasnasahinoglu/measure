@@ -15,8 +15,9 @@ Bekleyen işler `docs/06-TASKS.md` içindedir; bir görevi bitirince kutusunu
 
 ## Kesin kararlar
 - **Reçeteler kod modülüdür.** Her parça tipinin ölçüm akışı
-  `backend/app/recipes/parts/*.py` içinde bir `MeasurementRecipe` alt sınıfıdır
-  ve `@register` ile kayıt defterine girer. Arayüzde CV parametresi (blur,
+ `backend/app/recipes/parts/*.py` içinde (adımları çoksa
+ `backend/app/recipes/<parça>/` paketinde, ör. `disk3/`) bir
+ `MeasurementRecipe` alt sınıfıdır ve `@register` ile kayıt defterine girer. Arayüzde CV parametresi (blur,
   eşikleme, morfoloji) ayarlanmaz; reçete oluşturma/silme ucu yoktur.
 - **Kalibrasyon kinematiktir.** Ölçek (mm/px), kamera sabitken robotun bilinen
   bir mesafe kaydırılması ve piksel kaymasının ölçülmesiyle bulunur. Eski

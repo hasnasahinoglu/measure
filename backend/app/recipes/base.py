@@ -88,7 +88,16 @@ class StepRecorder:
 
 @dataclass
 class RecipeContext:
-    """Reçeteye enjekte edilen çalışma bağlamı."""
+    """Reçeteye enjekte edilen çalışma bağlamı.
+
+    `extras`, reçetelerin ihtiyaç duyduğu makineye özgü config değerlerini
+    taşır (reçete `config.json`'ı kendisi okumaz). Bugün kullanılan anahtarlar:
+
+    - `robot_axis_map` — görüntü ekseni → robot ekseni eşlemesi
+      (`config.json` → `robot.camera_axis_map`).
+    - `plane_z_mm` — düzlem kimliği → yükseklik (mm), lazer canlı okuyana kadar
+      elle girilen değerler (`config.json` → `laser.manual_plane_z_mm`).
+    """
 
     frame: np.ndarray
     unit: str

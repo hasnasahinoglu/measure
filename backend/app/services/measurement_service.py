@@ -24,6 +24,7 @@ import cv2
 import numpy as np
 
 from app.config_loader import load_config
+from app.hardware.interfaces import RobotArm
 from app.recipes.base import (
     MeasurementFailedError,
     MeasurementRecipe,
@@ -34,6 +35,7 @@ from app.recipes.base import (
 from app.services import recipe_service
 from app.services.camera_service import camera_service
 from app.services.laser_service import laser_service
+from app.services.robot_service import robot_service
 from app.services.scale_service import scale_service
 from app.units import normalize_unit
 from app.vision import geometry as geo
@@ -71,6 +73,19 @@ def _measurement_config() -> dict[str, Any]:
     return dict(load_config().get("measurement", {}))
 
 
+def _recipe_extras() -> dict[str, Any]:
+    """Reçetelerin config'e ihtiyaç duyduğu makineye özgü değerler.
+
+    Reçete `config.json`'ı kendisi okumaz (katman sınırı); ihtiyaç duyduğu
+    değerler burada toplanıp `ctx.extras` ile enjekte edilir.
+    """
+    cfg = load_config()
+    return {
+        "robot_axis_map": dict(cfg.get("robot", {}).get("camera_axis_map", {}) or {}),
+        "plane_z_mm": dict(cfg.get("laser", {}).get("manual_plane_z_mm", {}) or {}),
+    }
+
+
 def _build_context(
     frame: np.ndarray,
     recipe: MeasurementRecipe,
@@ -78,6 +93,8 @@ def _build_context(
     unit: str,
     laser_offset_mm: float,
     steps: StepRecorder,
+    robot: Optional[RobotArm] = None,
+    extras: Optional[dict[str, Any]] = None,
 ) -> RecipeContext:
     scale_info = scale_service.get_info()
     return RecipeContext(
@@ -89,8 +106,9 @@ def _build_context(
         camera_height_mm=scale_info.camera_height_mm,
         reference_distance_mm=scale_info.reference_distance_mm,
         laser_offset_mm=laser_offset_mm,
-        robot=None,
+        robot=robot,
         laser=laser_service.get_sensor(),
+        extras=dict(extras or {}),
     )
 
 
@@ -162,12 +180,24 @@ class MeasurementService:
         if not frames:
             raise CameraUnavailableError("Kameradan kare alınamadı.")
 
+        # Robot yalnızca ilk kareye verilir: hizalama gibi fiziksel hareketler
+        # bir ölçüm turunda bir kez yapılır, her kare için tekrarlanmaz.
+        robot = robot_service.get_arm()
+        extras = _recipe_extras()
+
         samples: list[tuple[np.ndarray, list[Measurement]]] = []
         notes: list[str] = []
         last_failure: Optional[MeasurementFailedError] = None
-        for frame in frames:
+        for index, frame in enumerate(frames):
             ctx = _build_context(
-                frame, recipe, mm_per_px, unit, laser_offset_mm, StepRecorder(enabled=False)
+                frame,
+                recipe,
+                mm_per_px,
+                unit,
+                laser_offset_mm,
+                StepRecorder(enabled=False),
+                robot=robot if index == 0 else None,
+                extras=extras,
             )
             try:
                 result = recipe.measure(ctx)
@@ -178,7 +208,9 @@ class MeasurementService:
                 last_failure = MeasurementFailedError("Reçete hiç ölçüm üretmedi.")
                 continue
             samples.append((frame, list(result.measurements)))
-            notes = list(result.notes)
+            # Notlar ilk geçerli kareden alınır: donanım komutları o karede verildi.
+            if not notes:
+                notes = list(result.notes)
 
         if not samples:
             logger.info(
@@ -197,7 +229,13 @@ class MeasurementService:
         if include_steps:
             recorder = StepRecorder(enabled=True)
             ctx = _build_context(
-                representative, recipe, mm_per_px, unit, laser_offset_mm, recorder
+                representative,
+                recipe,
+                mm_per_px,
+                unit,
+                laser_offset_mm,
+                recorder,
+                extras=extras,
             )
             try:
                 recipe.measure(ctx)

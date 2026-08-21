@@ -41,7 +41,14 @@ class CameraConfig(BaseModel):
     serial_number: Optional[str] = None
     exposure_time_us: float = Field(default=0, ge=0)
     gain_db: float = Field(default=0, ge=0)
-    grab_timeout_ms: int = Field(default=2000, ge=100, le=60000)
+    grab_timeout_ms: int = Field(default=15000, ge=100, le=60000)
+    # Basler GigE aktarım ayarları (0 → düğüme dokunulmaz, kamera varsayılanı).
+    packet_size_bytes: int = Field(default=1500, ge=0, le=16000)
+    inter_packet_delay: int = Field(default=20000, ge=0, le=1000000)
+    max_num_buffer: int = Field(default=20, ge=0, le=500)
+    max_transfer_size: int = Field(default=65536, ge=0, le=4194304)
+    frame_retention_us: int = Field(default=10000, ge=0, le=10000000)
+    enable_resend_request: bool = True
     capture_width: int = Field(ge=64, le=20000)
     capture_height: int = Field(ge=64, le=20000)
     requested_fps: float = Field(ge=0, le=1000)
@@ -65,6 +72,18 @@ class ScaleConfig(BaseModel):
     mm_per_px_y: Optional[float] = Field(default=None, gt=0)
 
 
+class CameraAxisMap(BaseModel):
+    """Görüntü ekseni → robot ekseni eşlemesi (kamera montajına özgü).
+
+    `swap_xy` doğruysa görüntünün X kayması robotun Y'sine gider. İşaretler,
+    piksel yönü ile robot yönünün ters olduğu durumları çözer.
+    """
+
+    swap_xy: bool = False
+    sign_x: Literal[-1, 1] = 1
+    sign_y: Literal[-1, 1] = 1
+
+
 class RobotConfig(BaseModel):
     enabled: bool = False
     ip: str = "192.168.58.2"
@@ -72,6 +91,7 @@ class RobotConfig(BaseModel):
     user: int = Field(default=0, ge=0, le=15)
     default_vel: float = Field(default=20.0, gt=0, le=100)
     auto_connect: bool = False
+    camera_axis_map: CameraAxisMap = Field(default_factory=CameraAxisMap)
 
 
 class LaserConfig(BaseModel):
@@ -81,6 +101,9 @@ class LaserConfig(BaseModel):
     read_timeout_s: float = Field(default=0.5, gt=0, le=10)
     manual_distance_mm: Optional[float] = Field(default=None, ge=0)
     static_offset_mm: float = Field(default=0.0, ge=-1000, le=1000)
+    # Lazer canlı okuyana kadar düzlem yükseklikleri elle girilir:
+    # {"<düzlem kimliği>": yükseklik_mm}. Anahtarları reçete tanımlar.
+    manual_plane_z_mm: dict[str, float] = Field(default_factory=dict)
 
 
 class MeasurementConfig(BaseModel):

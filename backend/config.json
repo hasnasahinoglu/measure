@@ -8,12 +8,18 @@
   },
   "camera": {
     "source": "opencv",
-    "device_index": "test_images/disk3/disk3_1.png",
+    "device_index": "test_images/disk3/test.png",
     "capture_backend": "auto",
     "serial_number": null,
     "exposure_time_us": 0,
     "gain_db": 0,
-    "grab_timeout_ms": 2000,
+    "grab_timeout_ms": 15000,
+    "packet_size_bytes": 1500,
+    "inter_packet_delay": 20000,
+    "max_num_buffer": 20,
+    "max_transfer_size": 65536,
+    "frame_retention_us": 10000,
+    "enable_resend_request": true,
     "capture_width": 1024,
     "capture_height": 1024,
     "requested_fps": 15.0,
@@ -36,7 +42,12 @@
     "tool": 0,
     "user": 0,
     "default_vel": 20.0,
-    "auto_connect": false
+    "auto_connect": false,
+    "camera_axis_map": {
+      "swap_xy": false,
+      "sign_x": 1,
+      "sign_y": 1
+    }
   },
   "laser": {
     "enabled": false,
@@ -44,10 +55,15 @@
     "baudrate": 9600,
     "read_timeout_s": 0.5,
     "manual_distance_mm": null,
-    "static_offset_mm": 0.0
+    "static_offset_mm": 0.0,
+    "manual_plane_z_mm": {
+      "disk_top": 0.0,
+      "chamfer": 0.0,
+      "pocket_floor": 0.0
+    }
   },
   "measurement": {
-    "active_recipe": "round_disk",
+    "active_recipe": "disk3",
     "frame_count": 3,
     "frame_interval_ms": 80,
     "min_valid_frames": 2,

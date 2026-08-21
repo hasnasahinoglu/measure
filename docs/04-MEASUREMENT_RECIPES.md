@@ -47,6 +47,11 @@ Dosyayı `parts/` altına koymak yeterlidir: `registry.discover()` açılışta 
 import eder, `@register` sınıfı kayıt defterine ekler ve reçete arayüzdeki açılır
 listede görünür. Mevcut hiçbir kod değişmez (OCP).
 
+Adımları tek dosyaya sığmayan reçeteler kendi paketine yazılır
+(`app/recipes/disk3/`). Keşif, `app/recipes/` altındaki paketleri de import
+eder; paketin `__init__.py`'si reçete sınıfını içe aktardığı sürece kayıt
+otomatiktir.
+
 ## 2. `RecipeContext` — enjekte edilenler
 
 | Alan / metot | Anlam |
@@ -61,8 +66,8 @@ listede görünür. Mevcut hiçbir kod değişmez (OCP).
 | `ctx.segment(id, label, from_px, to_px, thickness_mm=…)` | Doğru parçası ölçümü üretir |
 | `ctx.steps` | Adım kaydedici (şelale) |
 | `ctx.laser_offset_mm` | Lazerden (veya config'ten) gelen Z ofseti |
-| `ctx.robot`, `ctx.laser` | Portlar; yalnızca ihtiyaç varsa kullanılır |
-| `ctx.extras` | Gelecek senaryolar için serbest alan (ör. birleştirme pozları) |
+| `ctx.robot`, `ctx.laser` | Portlar; yalnızca ihtiyaç varsa kullanılır. `robot` bir turda **yalnızca ilk kareye** verilir |
+| `ctx.extras` | Config'ten enjekte edilen makineye özgü değerler: `robot_axis_map`, `plane_z_mm` |
 
 Reçete somut donanım sınıfı ya da config dosyası tanımaz — hepsi bağlamdan gelir.
 
@@ -116,6 +121,26 @@ mm_per_px(yüzey) = base_mm_per_px × çalışma_mesafesi / reference_distance_m
 `camera_height_mm` veya `reference_distance_mm` config'te boşsa telafi
 uygulanmaz; ölçek aynen kullanılır (yanlış düzeltmeden iyidir).
 
+### Disk 3: altı adımlı akış
+
+`recipes/disk3/` bu fikrin en geniş uygulamasıdır: parçanın üç çeperi üç ayrı
+yükseklikte durur (disk üst yüzeyi, pah bandı, cep tabanı). Akış
+`steps.py` içindeki altı fonksiyondan oluşur; `recipe.py` yalnızca sırayı
+(`STEPS` demeti) tanımlar.
+
+| Adım | Girdi → Çıktı |
+|---|---|
+| `rough_center` | kare → kaba merkez (px). Otsu + en büyük kontur; hizalama için yeterli |
+| `align_robot` | merkez sapması → robot bağıl hareketi. Kare zaten çekildiği için düzeltme **sonraki** turda görünür (tur tur kapalı çevrim) |
+| `subpixel_edges` | kare → üç alt-piksel çeper (`edges.py`: eşik + `fitLine` + `fitEllipse`) |
+| `get_laser_targets` | çeperler → düzlemler ve her düzlemde kenarlardan uzak örnek noktalar |
+| `measure_z` | hedefler → düzlem Z'leri. Canlı lazer → `laser.manual_plane_z_mm` → 0 mm sırasıyla denenir |
+| `calculate_real_dimensions` | çeper + düzlem Z → `ctx.circle/segment(..., thickness_mm=Z)` ile mm ölçümler |
+
+Robot ya da lazer yoksa akış durmaz: hizalama atlanır, Z değerleri config'ten
+okunur ve durum `notes` ile operatöre bildirilir. Lazer canlı okumaya
+geçtiğinde yalnızca 5. adımın içi değişir.
+
 ## 6. Adım kaydı (şelale)
 
 ```python
@@ -157,7 +182,8 @@ sonucu etkilemez.
 
 ## 9. Yeni reçete yazma listesi
 
-1. `app/recipes/parts/<parca>.py` oluştur, `@register` ile sınıfı kaydet.
+1. `app/recipes/parts/<parca>.py` (ya da adımları çoksa `app/recipes/<parca>/`
+   paketi) oluştur, `@register` ile sınıfı kaydet.
 2. `name` (kalıcı, değiştirilmez), `display_name`, `description`,
    `part_thickness_mm` alanlarını doldur.
 3. Siluet parametrelerini modül düzeyinde bir `SilhouetteParams` sabiti yap;
@@ -168,4 +194,5 @@ sonucu etkilemez.
    görecek).
 6. Belirsizlik varsa `RecipeResult.notes` ile operatöre uyarı bırak (ör. beklenen
    dairesellik tutmadı).
-7. `backend/tests/test_recipes.py` içine sentetik kareyle bir test ekle.
+7. `backend/tests/test_recipes.py` (paket ise kendi test dosyası, ör.
+   `test_disk3_recipe.py`) içine sentetik kareyle bir test ekle.

@@ -19,6 +19,9 @@
       `LaserReading`.
 - [x] `hardware/camera_sources.py`: `BaslerFrameSource` (pypylon,
       `LatestImageOnly`, Bayer→BGR) ve `OpenCvFrameSource` (USB/dosya) + factory.
+- [x] Basler GigE aktarım ayarları config'ten uygulanıyor: paket boyutu,
+      paketler arası gecikme, tampon sayısı, yeniden gönderim isteği, aktarım
+      boyutu, kare tutma süresi.
 - [x] `robot/client.py`: `FairinoFR3Arm` — SDK yükleme, bağlanma, poz okuma,
       `MoveL`, bağıl hareket, dur; komut/sorgu dönüş sözleşmesi tek yerde.
 - [x] `laser/driver.py`: `ManualLaserSensor` + `PanasonicHgF13aSensor` (seri;
@@ -42,11 +45,17 @@
       ölçeklenen, çakışmayan etiketler), `vision/aggregate.py` (medyan +
       temsilci kare).
 - [x] `recipes/base.py`: `MeasurementRecipe`, `RecipeContext`, `StepRecorder`.
-- [x] `recipes/registry.py`: `@register` + otomatik keşif.
+- [x] `recipes/registry.py`: `@register` + otomatik keşif (`parts/` modülleri ve
+      `recipes/<parça>/` paketleri).
 - [x] `recipes/parts/`: `round_disk`, `stepped_ring` (iki Z seviyesi),
       `rect_plate` (minAreaRect).
-- [ ] Gerçek parçalarla siluet eşiklerinin kalibrasyonu (her reçetenin
-      `SilhouetteParams` sabitleri).
+- [x] `recipes/disk3/`: altı adımlı akış (kaba merkez → robot hizalama →
+      alt-piksel çeperler → lazer hedefleri → düzlem Z → gerçek ölçüler),
+      `edges.py` içinde `fitLine`/`fitEllipse` ile alt-piksel çeper çıkarımı.
+- [ ] Gerçek parçalarla siluet/çeper eşiklerinin kalibrasyonu (reçetelerin
+      `SilhouetteParams` ve `disk3/edges.py` sabitleri).
+- [ ] Disk 3 düzlem yükseklikleri: `laser.manual_plane_z_mm` değerleri gerçek
+      parçadan ölçülüp girilecek (lazer canlı okuyana kadar).
 
 ## E — Servisler ve API
 - [x] `camera_service` `FrameSource` üzerinden çalışacak şekilde uyarlandı.
@@ -85,14 +94,19 @@
       dikdörtgen), kamera mock'u — donanım gerektirmez.
 - [x] `tests/test_units_and_calibration_math.py`, `test_recipe_registry.py`,
       `test_recipes.py`, `test_vision.py`, `test_api.py`, `test_hardware.py`
-      (SDK taklidiyle robot istemcisi).
+      (SDK taklidiyle robot istemcisi), `test_disk3_recipe.py` (kukla robotla
+      hizalama, düzlem telafisi, altı adım).
 - [x] `pytest.ini`: yalnızca `tests/` toplanır (SDK'nın `example/Test*.py`
       dosyaları test değildir).
 - [ ] Gerçek donanımla uçtan uca doğrulama: Basler kamera, FR3 bağlantısı,
       ölçüm doğruluğu (±0,2 mm hedefi).
 
 ## I — Sonraki adımlar (mimari hazır, kod yok)
-- [ ] Lazerden canlı Z okuma (`PanasonicHgF13aSensor` seri protokolü).
+- [ ] Lazerden canlı Z okuma (`PanasonicHgF13aSensor` seri protokolü). Disk 3'ün
+      5. adımı okumayı zaten çağırıyor; canlı veri gelince manuel değerler devre
+      dışı kalır.
+- [ ] `robot.camera_axis_map` işaret/eksen eşlemesinin gerçek hücrede
+      doğrulanması (hizalama hareketinin yönü).
 - [ ] Büyük parçalar için kare birleştirme/yamama (yeni reçete + `vision/`
       yardımcıları). **Bu sürümde kod yazılmayacak.**
 - [ ] Robotun ölçüm sırasında konumlandırma yapması (çoklu bakış açısı).

@@ -25,7 +25,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "serial_number": None,
         "exposure_time_us": 0,
         "gain_db": 0,
-        "grab_timeout_ms": 2000,
+        "grab_timeout_ms": 15000,
+        # GigE aktarım ayarları (yalnızca source="basler"): ağ/anahtar
+        # donanımına göre ayarlanır, paket kaybını ve kare düşmesini engeller.
+        "packet_size_bytes": 1500,
+        "inter_packet_delay": 20000,
+        "max_num_buffer": 20,
+        "max_transfer_size": 65536,
+        "frame_retention_us": 10000,
+        "enable_resend_request": True,
         "capture_width": 2840,
         "capture_height": 2840,
         "requested_fps": 14,
@@ -51,6 +59,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "user": 0,
         "default_vel": 20.0,
         "auto_connect": False,
+        # Görüntü ekseninden robot eksenine geçiş: kameranın robota göre nasıl
+        # monte edildiğine bağlıdır, kurulumda bir kez ölçülüp yazılır.
+        "camera_axis_map": {"swap_xy": False, "sign_x": 1, "sign_y": 1},
     },
     "laser": {
         "enabled": False,
@@ -59,6 +70,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "read_timeout_s": 0.5,
         "manual_distance_mm": None,
         "static_offset_mm": 0.0,
+        # Lazer canlı okumaya geçene kadar düzlem yükseklikleri (mm) elle
+        # girilir. Anahtarlar reçetenin düzlem kimlikleridir.
+        "manual_plane_z_mm": {},
     },
     "measurement": {
         "active_recipe": "round_disk",

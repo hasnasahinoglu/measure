@@ -107,6 +107,37 @@ def rect_frame(width_px: int = 200, height_px: int = 340, size: int = 800) -> np
     return frame
 
 
+def disk3_frame(
+    disk_diameter_px: int = 700,
+    chamfer_size_px: tuple[int, int] = (260, 360),
+    pocket_size_px: tuple[int, int] = (220, 320),
+    size: int = 900,
+    center_offset_px: tuple[int, int] = (0, 0),
+) -> np.ndarray:
+    """Disk 3 taklidi: parlak disk + orta gri pah bandı + koyu cep.
+
+    Gri seviyeler `recipes/disk3/edges.py` eşiklerine göre seçilmiştir: disk
+    parlak eşiğin (150) üstünde, pah iki eşiğin arasında, cep koyu eşiğin (45)
+    altındadır.
+    """
+    frame = np.zeros((size, size, 3), dtype=np.uint8)
+    cx = size // 2 + center_offset_px[0]
+    cy = size // 2 + center_offset_px[1]
+    cv2.circle(frame, (cx, cy), disk_diameter_px // 2, (210, 210, 210), -1)
+    for (width, height), color in (
+        (chamfer_size_px, (120, 120, 120)),
+        (pocket_size_px, (20, 20, 20)),
+    ):
+        cv2.rectangle(
+            frame,
+            (cx - width // 2, cy - height // 2),
+            (cx + width // 2, cy + height // 2),
+            color,
+            -1,
+        )
+    return frame
+
+
 @pytest.fixture
 def fake_camera(monkeypatch):
     """`camera_service`'i sentetik kare üretecek şekilde değiştirir."""

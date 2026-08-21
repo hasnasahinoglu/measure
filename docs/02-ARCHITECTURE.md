@@ -55,7 +55,8 @@ backend/
     recipes/
       base.py                 MeasurementRecipe, RecipeContext, StepRecorder
       registry.py             @register dekoratörü + otomatik keşif
-      parts/                  somut reçeteler (round_disk, stepped_ring, rect_plate)
+      parts/                  tek dosyalık reçeteler (round_disk, stepped_ring, rect_plate)
+      disk3/                  çok modüllü reçete: recipe.py + steps.py + edges.py
     services/
       camera_service.py       kare üretimi, vizör, thread yaşam döngüsü
       scale_service.py        mm/px tek kaynağı (manuel / kinematik)
@@ -108,15 +109,19 @@ yarıda kesilen bir kayıt dosyayı bozmaz.
   "server":  { "host", "port", "allowed_origins" },
   "camera":  { "source", "device_index", "capture_backend", "serial_number",
                "exposure_time_us", "gain_db", "grab_timeout_ms",
+               "packet_size_bytes", "inter_packet_delay", "max_num_buffer",
+               "max_transfer_size", "frame_retention_us", "enable_resend_request",
                "capture_width", "capture_height", "requested_fps",
                "viewfinder_width", "viewfinder_height", "viewfinder_target_fps",
                "viewfinder_jpeg_quality", "capture_jpeg_quality" },
   "scale":   { "pixel_to_mm", "source", "camera_height_mm",
                "reference_distance_mm", "updated_at",
                "mm_per_px_x", "mm_per_px_y" },
-  "robot":   { "enabled", "ip", "tool", "user", "default_vel", "auto_connect" },
+  "robot":   { "enabled", "ip", "tool", "user", "default_vel", "auto_connect",
+               "camera_axis_map": { "swap_xy", "sign_x", "sign_y" } },
   "laser":   { "enabled", "port", "baudrate", "read_timeout_s",
-               "manual_distance_mm", "static_offset_mm" },
+               "manual_distance_mm", "static_offset_mm",
+               "manual_plane_z_mm": { "<düzlem kimliği>": "yükseklik_mm" } },
   "measurement": { "active_recipe", "frame_count", "frame_interval_ms",
                    "min_valid_frames", "step_preview_width_px",
                    "step_preview_jpeg_quality" },
@@ -128,6 +133,16 @@ yarıda kesilen bir kayıt dosyayı bozmaz.
 
 `scale` bölümü yalnızca `scale_service` tarafından yazılır; Ayarlar panelinden
 gelen bir yama içinde `scale` varsa sessizce atılır (tek yazma yolu kuralı).
+
+`camera` altındaki GigE aktarım alanları (paket boyutu, paketler arası gecikme,
+tampon sayısı, aktarım boyutu, kare tutma süresi, yeniden gönderim isteği)
+yalnızca `source="basler"` için geçerlidir ve ağ donanımına göre ayarlanır;
+`0` yazmak "kameranın kendi varsayılanına dokunma" anlamına gelir.
+
+`robot.camera_axis_map`, görüntüdeki piksel kaymasını robot eksenlerine çeviren
+montaj bilgisidir; `laser.manual_plane_z_mm`, lazer canlı okumaya geçene kadar
+reçete düzlemlerinin yüksekliklerini elle taşır. İkisi de reçetelere
+`RecipeContext.extras` ile enjekte edilir — reçete `config.json` okumaz.
 
 **Ölçeğin kanonik birimi `mm_per_px`'tir** (bir pikselin kaç mm'ye karşılık
 geldiği). Config alanının adı geriye dönük olarak `pixel_to_mm` olarak kalmıştır
@@ -184,8 +199,10 @@ class RoundDiskRecipe(MeasurementRecipe):
 ```
 
 - `@register` (registry.py) sınıfı kayıt defterine ekler; `registry.discover()`
-  açılışta `recipes/parts/` altındaki modülleri import eder. Yeni dosya eklemek
-  onu otomatik olarak arayüzdeki açılır listeye sokar.
+  açılışta hem `recipes/parts/` altındaki modülleri hem `recipes/<parça>/`
+  paketlerini import eder. Yeni dosya/paket eklemek onu otomatik olarak
+  arayüzdeki açılır listeye sokar. Basit reçeteler tek dosyaya yazılır; adımları
+  çok olanlar kendi paketine (`disk3/` gibi) bölünür.
 - `RecipeContext` bağımlılıkları enjekte eder: kare, ölçek, birim, adım
   kaydedici, lazer ofseti, kalınlık, (varsa) robot/lazer portları. Reçete somut
   donanım sınıfı tanımaz (DIP).
@@ -213,6 +230,10 @@ Detay ve yazım rehberi: `04-MEASUREMENT_RECIPES.md`.
 
 Medyan, tek karedeki parlama/gürültüden doğan sapmayı eler; kaç karenin geçerli
 sayıldığı yanıtın `quality` bloğunda raporlanır (sessiz düzeltme yok).
+
+Robot yalnızca **ilk** karenin bağlamına verilir: hizalama gibi fiziksel
+hareketler bir turda bir kez yapılır, her kare için tekrarlanmaz. Notlar da ilk
+geçerli kareden alınır, çünkü donanım komutları o karede verilmiştir.
 
 ## 8. Kamera servisi
 

@@ -49,7 +49,8 @@ modül kullanır.
 | `test_units_and_calibration_math.py` | Birim dönüşümü, kinematik ölçek, yükseklik telafisi |
 | `test_vision.py` | Medyan birleştirme, etiket yerleşimi, geometri primitifleri |
 | `test_recipe_registry.py` | Reçete keşfi, çözümleme, çift kayıt hatası |
-| `test_recipes.py` | Üç reçetenin ölçüm doğruluğu, adım kaydı, hata yolları |
+| `test_recipes.py` | Tek dosyalık reçetelerin ölçüm doğruluğu, adım kaydı, hata yolları |
+| `test_disk3_recipe.py` | Disk 3: çeper çıkarımı, altı adım, kukla robotla hizalama, düzlem telafisi |
 | `test_api.py` | Ölçüm/reçete/ölçek/ayar/tanı uçları, hata kodları |
 | `test_hardware.py` | Lazer ofseti, FR3 istemcisi, kamera kaynak factory'si |
 

@@ -48,8 +48,10 @@ Soldan sağa: `☰` (Ayarlar) · **Kumpas** başlığı · **Parça** açılır 
 - Ölçüm sırasında spinner + "Ölçülüyor… kareler yakalanıyor".
 
 ### Ölçüm sonucu paneli
-Vizörün üzerinde açılır ve **kullanıcı Kapat diyene kadar kalır** (otomatik
-kapanma yok). İçerik:
+Ekranın tamamını kaplayan bir katman olarak açılır (`position: fixed`, `<body>`
+seviyesinde) ve **kullanıcı Kapat diyene kadar kalır** (otomatik kapanma yok).
+Panel bilinçli olarak vizörden bağımsızdır: kamera yoksa vizör kutusu küçülür,
+panel onun içinde olsaydı sonuç fotoğrafı ince bir şeride sıkışırdı. İçerik:
 
 - Annotated sonuç fotoğrafı (`photo_base64`).
 - Reçete adı.

@@ -613,15 +613,18 @@ h1, h2, h3, strong {
 }
 
 /* Ölçüm Sonucu paneli — vizörün üzerinde, kullanıcı Kapat diyene kadar kalır */
+/* Panel <body> seviyesinde ve viewport'a sabitlenmiştir: kamera yoksa vizör
+   kutusu küçülür, panel vizörün içinde olsaydı sonuç fotoğrafı ince bir şeride
+   sıkışırdı. */
 .measure-result {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 5;
+  z-index: 40;
   display: flex;
   align-items: center;
   justify-content: center;
   background: rgba(10, 22, 40, 0.92);
-  padding: 16px;
+  padding: 24px;
 }
 
 .measure-result-inner {
@@ -633,8 +636,8 @@ h1, h2, h3, strong {
 }
 
 .measure-result-inner img {
-  max-width: min(70vw, 720px);
-  max-height: 80vh;
+  max-width: min(72vw, 1100px);
+  max-height: 88vh;
   object-fit: contain;
   border-radius: 4px;
   background: #000;

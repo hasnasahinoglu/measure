@@ -97,20 +97,6 @@
         <div class="spinner" aria-hidden="true"></div>
         <span id="live-loading-text">Ölçülüyor…</span>
       </div>
-      <div id="measure-result" class="measure-result hidden">
-        <div class="measure-result-inner">
-          <img id="measure-result-photo" alt="Ölçüm sonucu fotoğrafı" />
-          <aside class="measure-result-panel">
-            <h2>Ölçüm Sonucu</h2>
-            <p class="measure-result-recipe">Reçete: <strong id="measure-result-recipe">—</strong></p>
-            <ul id="measure-result-values" class="measure-result-values"></ul>
-            <p id="measure-result-notes" class="measure-result-notes hidden"></p>
-            <p id="measure-result-quality" class="measure-result-quality"></p>
-            <button type="button" id="measure-result-steps" class="secondary-button">Ölçüm Adımlarını Gör</button>
-            <button type="button" id="measure-result-close" class="primary-button">Kapat</button>
-          </aside>
-        </div>
-      </div>
     </div>
     <button id="measure-btn" class="fab-button-measure" type="button">Ölç</button>
     <button id="manual-measure-btn" class="fab-button" type="button">Ölçüm Yap</button>
@@ -196,6 +182,23 @@
       </aside>
     </div>
   </section>
+
+  <!-- Ölçüm sonucu paneli <body> seviyesindedir: vizörün (kamera yoksa küçülen)
+       yüksekliğine bağlı kalmadan tam ekran açılır. -->
+  <div id="measure-result" class="measure-result hidden">
+    <div class="measure-result-inner">
+      <img id="measure-result-photo" alt="Ölçüm sonucu fotoğrafı" />
+      <aside class="measure-result-panel">
+        <h2>Ölçüm Sonucu</h2>
+        <p class="measure-result-recipe">Reçete: <strong id="measure-result-recipe">—</strong></p>
+        <ul id="measure-result-values" class="measure-result-values"></ul>
+        <p id="measure-result-notes" class="measure-result-notes hidden"></p>
+        <p id="measure-result-quality" class="measure-result-quality"></p>
+        <button type="button" id="measure-result-steps" class="secondary-button">Ölçüm Adımlarını Gör</button>
+        <button type="button" id="measure-result-close" class="primary-button">Kapat</button>
+      </aside>
+    </div>
+  </div>
 
   <div id="toast" class="toast hidden" role="status"></div>
 

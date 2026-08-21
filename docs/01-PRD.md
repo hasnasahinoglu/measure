@@ -24,8 +24,9 @@ parametreyi ayarlamaz.
 ## 4. Temel tasarım kararları
 1. **Parçaya özel reçeteler.** Her parça tipinin kendi görüntü işleme ve ölçüm
    akışı vardır ve bu akış **backend'de bir Python modülüdür**
-   (`app/recipes/parts/*.py`). Arayüzde sadece açılır listeden seçilir. Tek bir
-   genel CV pipeline'ı ve onun UI formları kaldırılmıştır.
+   (`app/recipes/parts/*.py`, adımları çoksa `app/recipes/<parça>/` paketi).
+   Arayüzde sadece açılır listeden seçilir. Tek bir genel CV pipeline'ı ve onun
+   UI formları kaldırılmıştır.
 2. **Kademeli parçalar (Z ekseni).** Aynı parçanın farklı yüzeyleri kameraya
    farklı mesafededir; her yüzey kendi kalınlığına göre düzeltilmiş ölçekle
    ölçülür (`camera_robot_calibration/height_compensation.py`).
@@ -41,7 +42,9 @@ parametreyi ayarlamaz.
 ## 5. Kapsam
 ### Var
 - Basler (üretim) ve OpenCV (geliştirme) kamera kaynakları, tek arayüz arkasında.
-- Reçete modülleri: yuvarlak disk, kademeli halka, düz kenarlı plaka.
+- Reçete modülleri: yuvarlak disk, kademeli halka, düz kenarlı plaka ve
+  Disk 3 (altı adımlı: kaba merkez → robot hizalama → alt-piksel çeperler →
+  lazer hedefleri → düzlem Z → gerçek ölçüler).
 - N kare yakalama + reçete ile ölçüm + medyan birleştirme + sapan kare eleme.
 - Sonuç fotoğrafı üzerine çakışmayan etiketlerle çizim (4K'da da okunabilir).
 - Ölçüm adımları şelalesi: reçetenin her adımının çıktısı ve süresi.
@@ -77,9 +80,11 @@ parametreyi ayarlamaz.
 | F15 | Robot ve lazer arayüz arkasındadır; yokken uygulama ayakta kalır | ✅ |
 | F16 | Ayarlar paneli yalnızca operatöre uygun alanları gösterir | ✅ |
 | F17 | Tüm makineye özgü değerler `config.json`'dan okunur | ✅ |
-| F18 | Kinematik kalibrasyon akışı (robot kaydırma + piksel kayması) | ⏳ |
-| F19 | Lazerden canlı Z okuma | ⏳ |
-| F20 | Büyük parçalar için kare birleştirme (stitching) | ⏳ |
+| F18 | Reçete parçayı robotla kadraj merkezine hizalar (Disk 3) | ✅ (eksen eşlemesi hücrede doğrulanacak) |
+| F19 | Düzlem yükseklikleri lazer okuyana kadar config'ten elle girilir | ✅ |
+| F20 | Kinematik kalibrasyon akışı (robot kaydırma + piksel kayması) | ⏳ |
+| F21 | Lazerden canlı Z okuma | ⏳ |
+| F22 | Büyük parçalar için kare birleştirme (stitching) | ⏳ |
 
 ## 7. Fonksiyonel olmayan gereksinimler
 - **Performans:** vizör CV içermediği için akıcıdır; ölçüm turu (N kare + reçete)
